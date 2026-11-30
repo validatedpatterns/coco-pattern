@@ -98,6 +98,58 @@ airgap_overlay_path() {
     echo "${PATTERN_DIR}/overrides/values-baremetal-airgap-${suffix}.yaml"
 }
 
+# Hard-fail when the live cluster minor ≠ global.clusterVersion: the
+# patterns-operator injects the live version OVER the values file.
+assert_cluster_version_matches() {
+    local json live_version live values_minor dots
+    if ! json=$(oc get clusterversion version -o json 2>/dev/null) \
+            || [[ -z "$json" ]]; then
+        error "Cannot read clusterversion/version from the cluster (oc get"
+        error "failed) — cannot check the cluster minor. Refusing to continue."
+        exit 1
+    fi
+    live_version=$(printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    cur = json.load(sys.stdin)
+    for part in ("status", "desired", "version"):
+        if not isinstance(cur, dict) or part not in cur:
+            break
+        cur = cur[part]
+    else:
+        print("" if cur is None else cur)
+except ValueError:
+    pass
+' 2>/dev/null) || live_version=""
+    # Strip the z-stream (5.0.2 → 5.0, 4.22.17 → 4.22); keep x.y as-is.
+    dots="${live_version//[^.]/}"
+    if [[ "${#dots}" -ge 2 ]]; then
+        live="${live_version%.*}"
+    else
+        live="$live_version"
+    fi
+    values_minor=$(read_global_key global.clusterVersion '')
+    if [[ -z "$live" ]]; then
+        error "Live cluster version unreadable (no status.desired.version in"
+        error "clusterversion/version). Refusing to continue."
+        exit 1
+    fi
+    if [[ -z "$values_minor" ]]; then
+        error "global.clusterVersion is empty in values-global.yaml —"
+        error "cannot check it against the live cluster version."
+        exit 1
+    fi
+    if [[ "$live" != "$values_minor" ]]; then
+        error "Live cluster minor (${live}) does not match global.clusterVersion"
+        error "(${values_minor}). The patterns-operator injects the live"
+        error "ClusterVersion as a Helm parameter, overriding values-global.yaml —"
+        error "Argo would render ${live} catalogs while the mirror carries"
+        error "${values_minor} content. Align them before anything is written."
+        exit 1
+    fi
+    info "Cluster minor matches global.clusterVersion (${values_minor})"
+}
+
 # ─── Mode dispatch ───────────────────────────────────────────────
 # Fail closed on argument errors BEFORE any cluster I/O: an unrecognised
 # flag must abort, never fall through to another mode.
@@ -174,6 +226,9 @@ validate_prereqs() {
     fi
     info "Cluster: $(oc whoami --show-server 2>/dev/null)"
     info "Mirror:  $MIRROR_REGISTRY"
+    # The patterns-operator injects the live ClusterVersion over the values
+    # file; the two must agree before anything is written.
+    assert_cluster_version_matches
 }
 
 # ─── Step 2: Disable default CatalogSources ─────────────────────
@@ -766,7 +821,13 @@ mirror_oci_charts() {
     # Version-derived imageset: the chart/artifact list must match the
     # oc-mirror run's — derive from global.clusterVersion, never assume 4.22.
     local cluster_version imageset
-    cluster_version=$(read_global_key global.clusterVersion '4.22')
+    cluster_version=$(read_global_key global.clusterVersion '')
+    if [[ -z "$cluster_version" ]]; then
+        error "global.clusterVersion is empty in values-global.yaml — cannot"
+        error "resolve the version-pinned imageset for OCI chart mirroring."
+        error "Set global.clusterVersion (e.g. 5.0) and re-run."
+        exit 1
+    fi
     imageset="${PATTERN_DIR}/airgap/imageset-config-${cluster_version}.yaml"
     if [[ ! -f "$imageset" ]]; then
         error "No ImageSetConfiguration at $imageset for clusterVersion"
