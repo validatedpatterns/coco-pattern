@@ -108,15 +108,24 @@ minor_of() {
 # Hard-fail when the live cluster minor ≠ global.clusterVersion: patterns-operator
 # v0.0.83 injects the live version (pattern_controller.go:673-681, argo.go:740).
 assert_cluster_version_matches() {
-    local oc_out rc=0 live_version live values_raw values_minor
-    oc_out=$(oc get clusterversion version -o json 2>&1) || rc=$?
+    local oc_out rc=0 live_version live values_raw values_minor oc_err
+    # Capture stderr to a file, NOT `2>&1`: a successful `oc get` may still
+    # emit warnings (e.g. "W1130 … warnings.go"), and merging them into
+    # oc_out would corrupt the JSON payload and fail a healthy cluster.
+    # stderr is merged back into oc_out only on the failure paths below.
+    oc_err="$(mktemp)"
+    oc_out=$(oc get clusterversion version -o json 2>"$oc_err") || rc=$?
     if [[ $rc -ne 0 || -z "$oc_out" ]]; then
+        # oc failed (or returned nothing): show stdout + captured stderr.
+        oc_out="${oc_out}$(printf '\n%s' "$(cat "$oc_err" 2>/dev/null)")"
+        rm -f "$oc_err"
         error "Cannot read clusterversion/version from the cluster:"
         error "  ${oc_out:-<no output>}"
         error "Check KUBECONFIG and RBAC (reading clusterversion needs"
         error "cluster-reader or higher). Refusing to continue."
         exit 1
     fi
+    rm -f "$oc_err"
     live_version=$(printf '%s' "$oc_out" | python3 -c '
 import json, sys
 try:
@@ -130,14 +139,17 @@ try:
 except ValueError:
     pass
 ' 2>/dev/null) || live_version=""
-    # Same normalisation on both sides: z-streams and pre-release
-    # suffixes are stripped (5.0.2 → 5.0, 5.0.0-rc.1 → 5.0).
+    # The LIVE side is normalised through minor_of (it legitimately carries
+    # a z-stream / pre-release suffix: 5.0.2 → 5.0, 5.0.0-rc.1 → 5.0). The
+    # values side is NOT — see the exact-format check below.
     live=$(minor_of "$live_version")
     values_raw=$(read_global_key global.clusterVersion '')
-    values_minor=$(minor_of "$values_raw")
     if [[ -z "$live" ]]; then
         error "Live cluster version unreadable (no status.desired.version in"
-        error "clusterversion/version — got '${live_version}'). Refusing to continue."
+        error "clusterversion/version — got '${live_version}'). Raw output"
+        error "from 'oc get clusterversion version -o json' (truncated):"
+        printf '%s\n' "$oc_out" | head -c 1024 | sed 's/^/  /' >&2
+        error "Refusing to continue."
         exit 1
     fi
     if [[ -z "$values_raw" ]]; then
@@ -145,12 +157,19 @@ except ValueError:
         error "cannot check it against the live cluster version."
         exit 1
     fi
-    if [[ -z "$values_minor" ]]; then
-        error "global.clusterVersion '${values_raw}' in values-global.yaml is"
-        error "not a major.minor value — set it to e.g. \"5.0\". The derived"
-        error "overlay/imageset filenames use exactly this string."
+    # global.clusterVersion must be EXACTLY major.minor: every derivation
+    # embeds the string verbatim (values-baremetal-airgap-4-22.yaml,
+    # imageset-config-4.22.yaml, catalog suffix v4-22 — all from "4.22"),
+    # so a z-stream value like 4.22.17 would pass this check yet derive
+    # nonexistent filenames. The LIVE version legitimately carries a
+    # z-stream and is normalised via minor_of above.
+    if [[ ! "$values_raw" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        error "global.clusterVersion '${values_raw}' in values-global.yaml must"
+        error "be exactly major.minor — use \"4.22\", not \"4.22.17\". The"
+        error "derived overlay/imageset/catalog names use this exact string."
         exit 1
     fi
+    values_minor="$values_raw"
     if [[ "$live" != "$values_minor" ]]; then
         error "Live cluster minor (${live}) does not match global.clusterVersion"
         error "(${values_minor}) in values-global.yaml. The patterns-operator injects the"

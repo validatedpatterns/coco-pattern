@@ -194,6 +194,10 @@ MIRROR_REGISTRY ?=
 # Derived from global.clusterVersion — never a hard-coded minor, which
 # would silently mirror stale catalog content. Overridable via IMAGESET_CONFIG.
 CLUSTER_VERSION ?= $(shell python3 -c "import yaml; print((yaml.safe_load(open('values-global.yaml')) or {}).get('global', {}).get('clusterVersion') or '')" 2>/dev/null)
+# "yes" when the operator passed IMAGESET_CONFIG explicitly (command line
+# or environment) rather than letting it default to the clusterVersion-
+# derived path — the airgap-mirror guards and messages differ in that case.
+IMAGESET_EXPLICIT := $(if $(filter command line environment,$(origin IMAGESET_CONFIG)),yes)
 IMAGESET_CONFIG ?= $(if $(CLUSTER_VERSION),airgap/imageset-config-$(CLUSTER_VERSION).yaml)
 OC_MIRROR_WORKSPACE ?= file://$(HOME)/oc-mirror-workspace
 
@@ -201,9 +205,17 @@ OC_MIRROR_WORKSPACE ?= file://$(HOME)/oc-mirror-workspace
 airgap-mirror: ## Mirror content to disconnected registry (requires MIRROR_REGISTRY)
 	@test -n "$(MIRROR_REGISTRY)" || { echo "MIRROR_REGISTRY is required (mirror root INCLUDING the org path, e.g. quay.example.com:443/mirror)"; exit 1; }
 	@test -f values-global.yaml || { echo "ERROR: values-global.yaml not found — run make from the pattern root."; exit 1; }
-	@python3 -c 'import yaml' >/dev/null 2>&1 || { echo "ERROR: python3 pyyaml is not importable — global.clusterVersion cannot be read. Install python3-pyyaml or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
-	@test -n "$(CLUSTER_VERSION)" || { python3 -c "import yaml; yaml.safe_load(open('values-global.yaml'))" >/dev/null 2>&1 && echo "ERROR: global.clusterVersion is missing or empty in values-global.yaml (the file parses fine). Set it (e.g. 5.0) or pass IMAGESET_CONFIG=... explicitly." || echo "ERROR: values-global.yaml does not parse as YAML — fix the file or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
-	@test -f "$(IMAGESET_CONFIG)" || { echo "ERROR: IMAGESET_CONFIG '$(IMAGESET_CONFIG)' (derived from global.clusterVersion=$(CLUSTER_VERSION)) does not exist. Available imagesets:"; ls airgap/imageset-config-*.yaml 2>/dev/null || echo "  (none found under airgap/)"; exit 1; }
+	@if [ -z "$(IMAGESET_CONFIG)" ]; then \
+		python3 -c 'import yaml' >/dev/null 2>&1 || { echo "ERROR: python3 pyyaml is not importable — the default imageset is derived from global.clusterVersion via pyyaml. Install python3-pyyaml, or pass IMAGESET_CONFIG=<path> explicitly to skip derivation."; exit 1; }; \
+		test -n "$(CLUSTER_VERSION)" || { python3 -c "import yaml; yaml.safe_load(open('values-global.yaml'))" >/dev/null 2>&1 && echo "ERROR: global.clusterVersion is missing or empty in values-global.yaml — the default imageset is derived from it. Set it (e.g. 5.0) or pass IMAGESET_CONFIG=<path> explicitly to skip derivation." || echo "ERROR: values-global.yaml does not parse as YAML — fix the file or pass IMAGESET_CONFIG=<path> explicitly to skip derivation."; exit 1; }; \
+	fi
+	@test -f "$(IMAGESET_CONFIG)" || { \
+		if [ -n "$(IMAGESET_EXPLICIT)" ]; then \
+			echo "ERROR: IMAGESET_CONFIG '$(IMAGESET_CONFIG)' does not exist."; \
+		else \
+			echo "ERROR: IMAGESET_CONFIG '$(IMAGESET_CONFIG)' (derived from global.clusterVersion=$(CLUSTER_VERSION); set IMAGESET_CONFIG=<path> to skip derivation) does not exist."; \
+		fi; \
+		echo "Available imagesets:"; ls airgap/imageset-config-*.yaml 2>/dev/null || echo "  (none found under airgap/)"; exit 1; }
 	oc-mirror -c $(IMAGESET_CONFIG) \
 		--workspace $(OC_MIRROR_WORKSPACE) \
 		--dest-tls-verify=false \
@@ -215,7 +227,7 @@ airgap-post-install: ## Post-install bootstrap (run after airgap-mirror)
 		scripts/airgap-post-install.sh
 
 .PHONY: airgap-preflight
-airgap-preflight: ## Check prerequisites + local values only (no cluster writes)
+airgap-preflight: ## Check prerequisites + local values (no cluster writes; still READS the cluster and needs a finished oc-mirror workspace)
 	@MIRROR_REGISTRY="$(MIRROR_REGISTRY)" OC_MIRROR_WORKSPACE="$(OC_MIRROR_WORKSPACE)" \
 		scripts/airgap-post-install.sh --preflight-only
 

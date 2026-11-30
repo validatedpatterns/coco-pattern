@@ -16,11 +16,17 @@
 #      no credential-bearing artefact survives the abort
 #   D. version mismatch: live cluster minor ≠ global.clusterVersion →
 #      hard fail naming the patterns-operator injection
-#   D2-D4. matching minor → exit 0: plain, z-stream in the values
-#      file (4.22.17), pre-release live payload (5.0.0-rc.1)
+#   D2. matching minor → exit 0: plain
+#   D3. z-stream in the values file (4.22.17) → hard fail with the
+#      exact major.minor format error (derivations embed the string
+#      verbatim; only the LIVE side is normalised)
+#   D4. pre-release live payload (5.0.0-rc.1) → normalises to 5.0, exit 0
 #   E. empty global.clusterVersion → hard fail
 #   F. `oc get clusterversion` fails → hard fail surfacing stderr
-#   G. clusterversion object with no status.desired → hard fail
+#   G. clusterversion object with no status.desired → hard fail,
+#      including the raw oc output in the error
+#   H. healthy `oc get` that emits a stderr warning (W1130) → must NOT
+#      abort: stderr stays out of the JSON payload (N2 regression)
 # The retired assertions (SKOPEO_AUTHFILE precedence matrices, argv flag
 # permutations) re-encoded our own assumptions rather than observable
 # behaviour.
@@ -72,11 +78,15 @@ case "$*" in
     "image mirror "*) exit 0 ;;
     "get clusterversion version -o json")
         # OC_EXIT models a failed `oc get` (RBAC, connectivity); stderr
-        # is what M2's 2>&1 capture must surface in the error message.
+        # is what the failure path must surface in the error message.
         if [[ "${OC_EXIT:-0}" != "0" ]]; then
             echo "Error from server (Forbidden): clusterversions.config.openshift.io \"version\" is forbidden: User \"test\" cannot get resource" >&2
             exit "${OC_EXIT}"
         fi
+        # OC_STDERR_WARN models a healthy `oc get` that still emits a
+        # warning line (e.g. W1130 warnings.go): the N2 regression had
+        # `2>&1` merge it into the JSON payload and abort the run.
+        [[ -n "${OC_STDERR_WARN:-}" ]] && echo "${OC_STDERR_WARN}" >&2
         printf '%s' "${OC_LIVE_VERSION:-}"; exit 0 ;;
     *) echo "oc mock: unhandled: $*" >&2; exit 64 ;;
 esac
@@ -306,25 +316,23 @@ grep -q "^minor_of() {" "${WORK}/func-version.sh" \
 grep -q "^assert_cluster_version_matches() {" "${WORK}/func-version.sh" \
     || { echo "FAIL: could not extract assert_cluster_version_matches"; exit 1; }
 # Fixtures, not the repo's live values: the cases below must stay correct
-# whatever clusterVersion the branch under test happens to carry.
+# whatever clusterVersion the branch under test happens to carry. Minimal
+# stubs written verbatim (no sed against the repo file — its indentation
+# or formatting may change; no grep with an unescaped '.' in the version).
 mkdir -p "${WORK}/pattern-4-22" "${WORK}/pattern-4-22-17" "${WORK}/pattern-5-0" \
     "${WORK}/pattern-noversion"
 for v in 4.22 4.22.17 5.0; do
     d="${WORK}/pattern-$(sed 's/\./-/g' <<<"$v")"
-    sed "s/^  clusterVersion:.*/  clusterVersion: \"$v\"/" \
-        "${PATTERN_DIR}/values-global.yaml" > "${d}/values-global.yaml"
-    grep -q "^  clusterVersion: \"$v\"" "${d}/values-global.yaml" \
-        || { echo "fixture failed for $v"; exit 1; }
+    printf 'global:\n  clusterVersion: "%s"\n' "$v" > "${d}/values-global.yaml"
 done
-sed '/^  clusterVersion:/d' "${PATTERN_DIR}/values-global.yaml" \
-    > "${WORK}/pattern-noversion/values-global.yaml"
+printf 'global: {}\n' > "${WORK}/pattern-noversion/values-global.yaml"
 
 run_version_assert() { # $1 = PATTERN_DIR for the run; sets RC/OUT/ERR
     OUT="${WORK}/out-version" ERR="${WORK}/err-version"
     (
         export PATH MIRROR_REGISTRY
         export PATTERN_DIR="$1" OC_LIVE_VERSION="${OC_LIVE_VERSION:-}" \
-               OC_EXIT="${OC_EXIT:-0}"
+               OC_EXIT="${OC_EXIT:-0}" OC_STDERR_WARN="${OC_STDERR_WARN:-}"
         info()  { echo "[INFO] $*"; }
         warn()  { echo "[WARN] $*"; }
         error() { echo "[ERROR] $*" >&2; }
@@ -371,13 +379,18 @@ else
     sed 's/^/    /' "$ERR" | head -6
 fi
 
-# ── Case D3: z-stream in the VALUES file must not fail the check ────
+# ── Case D3: z-stream in the VALUES file must fail explicitly ───────
+# global.clusterVersion is embedded verbatim in every derivation
+# (overlay/imageset/catalog names), so "4.22.17" would derive
+# values-baremetal-airgap-4-22-17.yaml etc. — nonexistent. The check
+# must reject it with the exact major.minor format error, not pass.
 OC_LIVE_VERSION='{"status":{"desired":{"version":"4.22.17"}}}'
 run_version_assert "${WORK}/pattern-4-22-17"
-if [[ "$RC" -eq 0 ]] && grep -q "Cluster minor matches global.clusterVersion (4.22)" "$OUT"; then
-    ok "both sides normalised: values 4.22.17 vs live 4.22.17 exits 0 (compared as 4.22)"
+if [[ "$RC" -ne 0 ]] && grep -q 'must' "$ERR" && grep -q 'exactly major.minor' "$ERR" \
+    && grep -qF 'use "4.22", not "4.22.17"' "$ERR"; then
+    ok "values z-stream rejected: 4.22.17 fails with the exact-format error (must be 4.22)"
 else
-    bad "values z-stream: RC=$RC (must normalise, not compare 4.22.17 against 4.22)"
+    bad "values z-stream: RC=$RC (must fail with the major.minor format error)"
     sed 's/^/    /' "$ERR" | head -6
 fi
 
@@ -422,7 +435,31 @@ else
     bad "no status.desired: RC=$RC (must not pass on a version-less object)"
     sed 's/^/    /' "$ERR" | head -6
 fi
+# The unreadable error must include the RAW oc output so the operator can
+# see what actually came back — not just the empty parsed value.
+if grep -q '"kind":"ClusterVersion"' "$ERR" || grep -q '"kind": "ClusterVersion"' "$ERR"; then
+    ok "unreadable error includes the raw oc output for diagnosis"
+else
+    bad "unreadable error discards the raw oc output"
+    sed 's/^/    /' "$ERR" | head -8
+fi
 unset OC_LIVE_VERSION OC_EXIT
+
+# ── Case H: healthy `oc get` that emits a stderr warning must pass ───
+# N2 regression: `2>&1` merged a W1130 warnings.go line into the JSON
+# payload, the parse came back empty, and a HEALTHY cluster aborted with
+# "Live cluster version unreadable". stderr must stay out of the payload.
+OC_LIVE_VERSION='{"status":{"desired":{"version":"4.22.17"}}}'
+OC_EXIT=0
+OC_STDERR_WARN='W1130 09:15:23.456789  123456 warnings.go:70] the server does not allow access to the requested resource'
+run_version_assert "${WORK}/pattern-4-22"
+if [[ "$RC" -eq 0 ]] && grep -q "Cluster minor matches global.clusterVersion (4.22)" "$OUT"; then
+    ok "stderr warning on a successful oc get: ignored (no abort), JSON payload stays clean"
+else
+    bad "stderr warning: RC=$RC (a W1130 line must not break the version check)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+unset OC_LIVE_VERSION OC_EXIT OC_STDERR_WARN
 
 echo
 echo "mirror-verify tests: $PASS passed, $FAIL failed"
