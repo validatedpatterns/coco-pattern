@@ -136,13 +136,22 @@ run_step() { # $1 = tag; $2 = "strict" to model the script's own set -euo pipefa
     : > "$SKOPEO_ARGS"; : > "$SKOPEO_CERTDIR"; : > "$SKOPEO_AUTHFILE_INSPECT"
     (
         export PATH MIRROR_REGISTRY SKOPEO_ARGS PATTERN_DIR SKOPEO_AUTHFILE_INSPECT
+        # MIRROR_CA_FILE etc. are re-exported for the subshell only — by design
+        # shellcheck disable=SC2030
         export MIRROR_USER="${MIRROR_USER:-}" MIRROR_PASS="${MIRROR_PASS:-}" \
                SKOPEO_AUTHFILE="${SKOPEO_AUTHFILE:-}" \
                MIRROR_CA_FILE="${MIRROR_CA_FILE:-}"
+        # Harness stubs: invoked indirectly by the sourced function under
+        # test, which shellcheck cannot see.
+        # shellcheck disable=SC2329
         info()  { echo "[INFO] $*"; }
+        # shellcheck disable=SC2329
         warn()  { echo "[WARN] $*"; }
+        # shellcheck disable=SC2329
         error() { echo "[ERROR] $*" >&2; }
+        # shellcheck disable=SC2329
         step()  { echo "=== Step $1: $2 ==="; }
+        # shellcheck disable=SC2329
         read_global_key() { # real parse of the repo values (clusterVersion → 4.22)
             python3 - "$1" "$2" <<'PY'
 import sys, yaml
@@ -158,7 +167,8 @@ PY
         # The real script runs under `set -euo pipefail`; Case C needs that
         # to reproduce the abort path faithfully.
         [[ "$mode" == "strict" ]] && set -euo pipefail
-        # shellcheck disable=SC1090
+        # runtime-generated fixture, not present at lint time
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func.sh"
         mirror_oci_charts
     ) >"$OUT" 2>"$ERR"
@@ -265,10 +275,14 @@ fi
 # A MIRROR_CA_FILE that does not exist makes the cert-dir `cp` fail,
 # which under `set -e` aborts the step there — after the credential file
 # exists, before skopeo runs. The credential file must not survive.
+# The mirror robot's username contains a literal $ — single quotes are intentional
+# shellcheck disable=SC2016
 CA_FAIL_USER='robot$mirror+coco'
 CA_FAIL_PASS='p4ss w0rd!'
 export TMPDIR="${WORK}/tmp-ca-fail"     # private temp dir — the only place
 mkdir -p "$TMPDIR"                      # the authfile may be created
+# set for the Case C subshell only, unset right after — by design
+# shellcheck disable=SC2031
 export MIRROR_CA_FILE="${WORK}/this-ca-does-not-exist.pem"
 MIRROR_USER="$CA_FAIL_USER" MIRROR_PASS="$CA_FAIL_PASS" SKOPEO_AUTHFILE="" \
     run_step ca-missing strict
@@ -322,7 +336,7 @@ grep -q "^assert_cluster_version_matches() {" "${WORK}/func-version.sh" \
 mkdir -p "${WORK}/pattern-4-22" "${WORK}/pattern-4-22-17" "${WORK}/pattern-5-0" \
     "${WORK}/pattern-noversion"
 for v in 4.22 4.22.17 5.0; do
-    d="${WORK}/pattern-$(sed 's/\./-/g' <<<"$v")"
+    d="${WORK}/pattern-${v//./-}"
     printf 'global:\n  clusterVersion: "%s"\n' "$v" > "${d}/values-global.yaml"
 done
 printf 'global: {}\n' > "${WORK}/pattern-noversion/values-global.yaml"
@@ -333,10 +347,17 @@ run_version_assert() { # $1 = PATTERN_DIR for the run; sets RC/OUT/ERR
         export PATH MIRROR_REGISTRY
         export PATTERN_DIR="$1" OC_LIVE_VERSION="${OC_LIVE_VERSION:-}" \
                OC_EXIT="${OC_EXIT:-0}" OC_STDERR_WARN="${OC_STDERR_WARN:-}"
+        # Harness stubs: invoked indirectly by the sourced function under
+        # test, which shellcheck cannot see.
+        # shellcheck disable=SC2329
         info()  { echo "[INFO] $*"; }
+        # shellcheck disable=SC2329
         warn()  { echo "[WARN] $*"; }
+        # shellcheck disable=SC2329
         error() { echo "[ERROR] $*" >&2; }
+        # shellcheck disable=SC2329
         step()  { echo "=== Step $1: $2 ==="; }
+        # shellcheck disable=SC2329
         read_global_key() { # real parse of $PATTERN_DIR/values-global.yaml
             python3 - "$1" "$2" <<'PY'
 import sys, yaml
@@ -349,7 +370,8 @@ for part in key.split('.'):
 print('' if d is None else d)
 PY
         }
-        # shellcheck disable=SC1090
+        # runtime-generated fixture, not present at lint time
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func-version.sh"
         assert_cluster_version_matches
         echo "assert returned 0"

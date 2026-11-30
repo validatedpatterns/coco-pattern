@@ -432,7 +432,7 @@ scripts/airgap-post-install.sh
 The bootstrap contains only what any disconnected deployment needs. A
 site that fakes its airgap at the pod boundary (off-cluster egress via
 the node host network, OVN `routingViaHost`) or wants a fixed
-multi-repo checkout served over the git server can run
+multi-repo checkout served over the Git server can run
 `scripts/airgap-post-install-lab.sh` instead — a thin lab wrapper that
 applies those two environment specifics first and then execs the
 generic script (see
