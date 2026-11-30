@@ -61,7 +61,7 @@ Determine runtime class name from global config.
 Render a workload container image; in airgap mode it is rewritten against
 global.mirrorRegistry (org path included) — CoCo guest VMs pull directly,
 with no IDMS/ITMS in the CVM. Guards: airgap/DEPLOY-RUNBOOK.md.
-Duplicated in the three workload charts; render-gate.sh asserts sync.
+Duplicated in the three workload charts; keep the copies in sync.
 */}}
 {{- define "hello-openshift.image" -}}
 {{- $image := .image -}}
