@@ -36,6 +36,7 @@
 #   --sync-repos-only     — only sync working copies to bare HTTP repos
 #   --deploy-pattern      — deploy the Pattern CR directly (skip pattern.sh)
 #   --repoint-subs        — re-run only the step 3d subscription repoint
+#   --preflight-only      — run the prerequisite + local-config checks only
 
 set -euo pipefail
 
@@ -159,15 +160,16 @@ case "${1:-}" in
     --sync-repos-only)     MODE="sync"; shift ;;
     --deploy-pattern)      MODE="deploy"; shift ;;
     --repoint-subs)        MODE="repoint"; shift ;;
+    --preflight-only)      MODE="preflight"; shift ;;
     *)
         error "Unknown argument: '${1}'"
-        error "Usage: $0 [--sync-repos-only|--deploy-pattern|--repoint-subs]"
+        error "Usage: $0 [--sync-repos-only|--deploy-pattern|--repoint-subs|--preflight-only]"
         exit 2
         ;;
 esac
 if [[ $# -gt 0 ]]; then
     error "Unexpected argument(s) after the mode flag: '$*'"
-    error "A mode flag takes no operands. Usage: $0 [--sync-repos-only|--deploy-pattern|--repoint-subs]"
+    error "A mode flag takes no operands. Usage: $0 [--sync-repos-only|--deploy-pattern|--repoint-subs|--preflight-only]"
     exit 2
 fi
 
@@ -1574,6 +1576,13 @@ case "$MODE" in
         # e.g. once MCH has created its runtime subscriptions.
         validate_prereqs
         repoint_default_catalog_subscriptions
+        exit 0
+        ;;
+    preflight)
+        # Checks only, no cluster writes: prerequisites (incl. the live
+        # minor vs values-global.yaml) plus the local values preflight.
+        validate_prereqs
+        preflight_local_config
         exit 0
         ;;
 esac

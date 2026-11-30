@@ -23,7 +23,7 @@
 # Required env: KUBECONFIG, MIRROR_REGISTRY (see the generic script).
 #
 # Usage: scripts/airgap-post-install-lab.sh [mode flags of the generic
-#        script — routingViaHost is only applied for the full bootstrap]
+#        script — a --preflight-only pass runs before routingViaHost]
 
 set -euo pipefail
 
@@ -32,7 +32,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The lab needs host routing in its faked airgap; opt-in elsewhere became
 # opt-out here because this wrapper exists only for that lab.
 ENABLE_ROUTINGVIAHOST="${ENABLE_ROUTINGVIAHOST:-true}"
-export ENABLE_ROUTINGVIAHOST
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -106,7 +105,13 @@ fi
 # script's mode flags (sync/deploy/repoint) target an already-bootstrapped
 # cluster and skip it.
 if [[ $# -eq 0 ]]; then
+    # Generic preflight FIRST: the version/workspace checks must pass
+    # before the lab patches network.operator.
+    "${SCRIPT_DIR}/airgap-post-install.sh" --preflight-only
     enable_routing_via_host
 fi
 
+# The generic script warns ENABLE_ROUTINGVIAHOST is inert there; drop it
+# (also from an inherited environment) before the exec.
+unset ENABLE_ROUTINGVIAHOST
 exec "${SCRIPT_DIR}/airgap-post-install.sh" "$@"
