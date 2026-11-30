@@ -111,7 +111,7 @@ clusterGroup:
       namespace: openshift-sandboxed-containers-operator
       project: sandbox
       chart: sandboxed-policies
-      chartVersion: 0.4.*
+      chartVersion: 0.4.0
       annotations:
         argocd.argoproj.io/sync-wave: "20"
 
