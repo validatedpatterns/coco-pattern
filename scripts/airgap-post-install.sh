@@ -1222,8 +1222,8 @@ configure_cluster_trusted_ca() {
     fi
 
     # "Pointer updated" is not "bundle reconciled": the injection is async.
-    # When labeled ConfigMaps exist, one must carry EVERY user-bundle
-    # certificate before continuing; deadline and poll interval are tunable.
+    # At least one labeled ConfigMap is required to VERIFY, not to proceed;
+    # one that exists must carry EVERY user-bundle certificate.
     local labeled_cms deadline=$(( SECONDS + ${CA_RECONCILE_TIMEOUT_SECONDS:-180} ))
     local line ns name cmdata cm_fps fp matched examined
     while (( SECONDS < deadline )); do
@@ -1236,37 +1236,45 @@ configure_cluster_trusted_ca() {
             error "cannot verify bundle reconciliation. Aborting."
             exit 1
         fi
-        if [[ -n "$labeled_cms" ]]; then
-            examined=0
-            while IFS= read -r line; do
-                [[ -z "$line" ]] && continue
-                read -r ns name <<< "$line"
-                # Bound the oc calls per round; an operator namespace
-                # typically has a handful of injected ConfigMaps.
-                examined=$(( examined + 1 ))
-                if [[ $examined -gt 40 ]]; then
-                    warn "  more than 40 injected ConfigMaps — sampling the first 40 this round"
-                    break
-                fi
-                cmdata=$(oc get configmap "$name" -n "$ns" \
-                        -o jsonpath='{.data.ca-bundle\.crt}' 2>/dev/null) || continue
-                cm_fps=$(cert_fingerprints "$cmdata" 2>/dev/null) || continue
-                matched=1
-                while IFS= read -r fp; do
-                    [[ -z "$fp" ]] && continue
-                    grep -qxF "$fp" <<< "$cm_fps" || { matched=0; break; }
-                done <<< "$ca_fps"
-                if [[ "$matched" == "1" ]]; then
-                    info "Bundle reconciled: ${ns}/${name} carries every user-CA certificate"
-                    info "inject-trusted-cabundle ConfigMaps now include the mirror CA"
-                    return
-                fi
-            done <<< "$labeled_cms"
+        if [[ -z "$labeled_cms" ]]; then
+            # A minimal cluster may have no inject-trusted-cabundle
+            # ConfigMap at all — nothing to verify, not a failure.
+            warn "No inject-trusted-cabundle ConfigMap exists yet — cannot"
+            warn "verify bundle reconciliation on this cluster."
+            return 0
         fi
+        examined=0
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            # The deadline binds inside a round too: one round can run
+            # openssl per certificate across up to 40 ConfigMaps.
+            (( SECONDS < deadline )) || break
+            read -r ns name <<< "$line"
+            # Bound the oc calls per round; an operator namespace
+            # typically has a handful of injected ConfigMaps.
+            examined=$(( examined + 1 ))
+            if [[ $examined -gt 40 ]]; then
+                warn "  more than 40 injected ConfigMaps — sampling the first 40 this round"
+                break
+            fi
+            cmdata=$(oc get configmap "$name" -n "$ns" \
+                    -o jsonpath='{.data.ca-bundle\.crt}' 2>/dev/null) || continue
+            cm_fps=$(cert_fingerprints "$cmdata" 2>/dev/null) || continue
+            matched=1
+            while IFS= read -r fp; do
+                [[ -z "$fp" ]] && continue
+                grep -qxF "$fp" <<< "$cm_fps" || { matched=0; break; }
+            done <<< "$ca_fps"
+            if [[ "$matched" == "1" ]]; then
+                info "Bundle reconciled: ${ns}/${name} carries every user-CA certificate"
+                info "inject-trusted-cabundle ConfigMaps now include the mirror CA"
+                return
+            fi
+        done <<< "$labeled_cms"
         sleep "${CA_RECONCILE_POLL_SECONDS:-15}"
     done
     error "trustedCA pointer is set, but no inject-trusted-cabundle ConfigMap"
-    error "picked up the user CA within 180s — the injection may be wedged"
+    error "picked up the user CA within ${CA_RECONCILE_TIMEOUT_SECONDS:-180}s — the injection may be wedged"
     error "(check 'oc get clusteroperators' for degraded config components)."
     error "Continuing would risk the ArgoCD repo-server failing its first"
     error "chart fetch (x509: unknown authority)."

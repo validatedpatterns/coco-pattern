@@ -12,6 +12,7 @@
 #       clobber window between the anchor read and the patch)
 #   4. already anchored: idempotent no-op
 #   5. fingerprint completeness: a partially injected bundle never passes
+#   6. no labeled ConfigMap at all: warn (unverifiable), succeed
 # The wider matrix this suite used to carry (empty/garbage bundles, read
 # failures, poll-loop timing) was retired in review: those are
 # straight-line guards, and asserting them through a hand-written oc mock
@@ -259,10 +260,25 @@ reset_state
 CA_RECONCILE_TIMEOUT_SECONDS=2 CA_RECONCILE_POLL_SECONDS=1
 printf '%s' "$(cat "${WORK}/ca-1.pem")" > "${WORK}/state/injected"
 run_func
-if [[ "$RC" == "1" ]] && grep -q "picked up the user CA within" "$ERR"; then
+if [[ "$RC" == "1" ]] && grep -q "picked up the user CA within 2s" "$ERR"; then
     ok "fingerprint completeness: half-injected bundle (1 of 2 CAs) never reconciles"
+    ok "timeout message reports the configured deadline (within 2s), not a hardcoded one"
 else
     bad "fingerprint completeness: RC=$RC (a partial bundle must not reconcile)"
+    sed 's/^/    /' "$OUT" | head -6; sed 's/^/    /' "$ERR" | head -4
+fi
+
+# ── 6. No labeled ConfigMap → warn + success (minimal cluster) ──────
+# A cluster with no inject-trusted-cabundle ConfigMap cannot have its
+# reconciliation verified — that is a warning, not a bootstrap failure.
+reset_state
+run_func
+if [[ "$RC" == "0" ]] \
+    && grep -q "No inject-trusted-cabundle ConfigMap" "$OUT" \
+    && grep -q "verify bundle reconciliation" "$OUT"; then
+    ok "no labeled ConfigMap: warns (reconciliation unverifiable) and succeeds"
+else
+    bad "no labeled ConfigMap: RC=$RC (must warn and succeed)"
     sed 's/^/    /' "$OUT" | head -6; sed 's/^/    /' "$ERR" | head -4
 fi
 
