@@ -62,6 +62,19 @@ therefore NOT sufficient for a qualified 5.0 deploy — the imageset,
 the payload stream and (for pre-DCAP-v0.27.0 clusters) the Intel DCAP
 migration notes below all apply.
 
+### Chart-version deltas (trustee `0.11.*`, sandboxed-policies `0.4.*`)
+
+`trustee` 0.11.0 defaults `kbs.snp.vcekKdsUrl` to the online AMD KDS, so the chains that enable SNP
+with no VCEK secrets — the baremetal chain (via `overrides/values-snp-vcek.yaml`) and
+`values-baremetal-hub.yaml` — now render a KDS source where 0.10.2 rendered `OfflineStore`. Neither
+chain mounts VCEK material today, so this changes the source type on an unprovisioned path rather
+than breaking a working one; once `make snp-gen-overrides` has been run, both sources are listed,
+offline first. Offline-only means `kbs.snp.vcekKdsUrl: ""` in the trustee app `overrides:` list in
+`values-baremetal*.yaml` — never in the generated `overrides/values-snp-vcek.yaml`.
+
+`trustee` 0.11.0 also gates `kbs.extraSecrets` on `global.clusterPlatform != "Azure"`, which is why
+the pattern no longer carries an Azure `extraSecrets: []` override.
+
 ## Architecture
 
 ```text
