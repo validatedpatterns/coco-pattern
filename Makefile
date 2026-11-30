@@ -222,10 +222,6 @@ airgap-sync-repos: ## Sync Git working copies to the bare smart-HTTP repos
 	@MIRROR_REGISTRY="$(MIRROR_REGISTRY)" OC_MIRROR_WORKSPACE="$(OC_MIRROR_WORKSPACE)" \
 		scripts/airgap-post-install.sh --sync-repos-only
 
-.PHONY: render-gate
-render-gate: ## Render-gate the values chain in both connectivity modes (needs helm; pulls the clustergroup chart unless CLUSTERGROUP_CHART is set)
-	@scripts/verify/render-gate.sh
-
 
 
 

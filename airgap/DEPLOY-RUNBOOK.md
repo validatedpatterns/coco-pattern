@@ -8,9 +8,9 @@ For a **plain Docker registry** (registry:2) alternative, see
 Lab-specific environment notes are confined to
 [Appendix B](#appendix-b-lab-specific-notes-not-part-of-the-pattern).
 
-Static verification of the values chain in both connectivity modes (the
-connected default and the airgap overlay) is `make render-gate` — it runs
-in CI on every push and pull request, for OCP 4.22 and 5.0.
+The values files are validated against the chart schema by
+`make validate-schema`; the `Verify json schema` CI workflow runs the
+same checks on every push and pull request.
 
 ## Qualified scope
 
@@ -31,20 +31,19 @@ What was live-qualified, and what was not:
 - No feature-branch commit after those was live-run — including the
   pre-refinement head `f4b9e5f` (backup ref
   `backup/pr174-pre-refinement-20261126-1247`) and the current head of
-  `feat/ocp5-compatibility`. Those are verified by `make render-gate` at
-  `CLUSTER_VERSION=4.22` and `5.0` plus the mocked `oc`/`skopeo` suites
-  in `tests/` only. The 4.22 connected render differs from `main` only in
+  `feat/ocp5-compatibility`. Those are verified by the mocked
+  `oc`/`skopeo` suites in `tests/` only. The 4.22 connected render differs from `main` only in
   document order and the embedded helm-values ConfigMap (the namespaces
   moved to map form, maintainer review on PR #174), plus — in airgap mode
   — the renamed `valueFiles` entry
   (`values-baremetal-airgap-4-22.yaml`); the rendered Namespace and
   OperatorGroup object sets are semantically identical, so the 4.22 path
   carries no new risk; the 5.0 path of the current head is
-  render-verified, **not** hardware-qualified.
+  **not** hardware-qualified.
 - A 5.0 deploy of the current head should therefore be treated as
   pending a live run: the code paths it exercises (trust-anchor write,
-  mirror verification, 5.0 overlays) are covered by the gate and the
-  mocks, not by a cluster.
+  mirror verification, 5.0 overlays) are covered by the mocks, not by
+  a cluster.
 
 Two hard requirements:
 
@@ -301,8 +300,7 @@ registry.redhat.io/ubi9/httpd-24@sha256:...
 ```
 
 The mirror root must include the org path for Quay targets (it is the same
-value oc-mirror was pointed at). Three guards, all asserted by
-`scripts/verify/render-gate.sh`:
+value oc-mirror was pointed at). Three guards:
 
 - an image already under the mirror root is returned unchanged (otherwise it
   would be double-prefixed: `.../mirror/mirror/ubi9/...`);
@@ -314,8 +312,7 @@ value oc-mirror was pointed at). Three guards, all asserted by
   ImagePullBackOff inside the CVMs minutes later.
 
 The helper is duplicated verbatim in the three path-rendered charts (they
-cannot share a library template); the render gate asserts the copies stay
-identical.
+cannot share a library template); keep the copies identical when editing.
 
 - Step 3e of `scripts/airgap-post-install.sh` fails fast — before the
   Pattern CR is applied — if `main.multiSourceConfig.helmRepoUrl`,

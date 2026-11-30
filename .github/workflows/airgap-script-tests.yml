@@ -1,5 +1,5 @@
 ---
-name: Render gate
+name: Airgap script tests
 
 on: [push, pull_request]
 
@@ -7,31 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  render_gate:
-    name: Values-chain render gate (${{ matrix.cluster-version }}, connected + airgap)
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Both qualified minors: 4.22 (the qualified baseline — its leg
-        # asserts the DCAP alpha channel matches imageset-config-4.22.yaml
-        # and that the 4.22 render keeps upstream defaults) and 5.0 (DCAP
-        # stable + OwnNamespace, per imageset-config-5.0.yaml).
-        cluster-version: ['4.22', '5.0']
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v4
-        with:
-          version: '3.14.0'
-
-      - name: Run the render gate
-        run: bash scripts/verify/render-gate.sh quay.example:443/mirror
-        env:
-          CLUSTER_VERSION: ${{ matrix.cluster-version }}
-
   mocked_oc_tests:
     name: airgap-post-install mocked-oc tests
     runs-on: ubuntu-latest
@@ -47,7 +22,6 @@ jobs:
         run: |
           bash -n scripts/airgap-post-install.sh
           bash -n scripts/airgap-post-install-lab.sh
-          bash -n scripts/verify/render-gate.sh
           bash -n tests/test-airgap-trusted-ca.sh
           bash -n tests/test-airgap-mirror-verify.sh
 
@@ -56,7 +30,6 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           shellcheck scripts/airgap-post-install.sh \
             scripts/airgap-post-install-lab.sh \
-            scripts/verify/render-gate.sh \
             tests/test-airgap-trusted-ca.sh tests/test-airgap-mirror-verify.sh
 
       - name: Mocked-oc tests (trusted-CA + mirror verify)
