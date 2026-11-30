@@ -191,12 +191,16 @@ update-kyverno-chart: ## Pull and embed upstream Kyverno Helm chart (requires in
 
 ##@ Disconnected Deployment
 MIRROR_REGISTRY ?=
-IMAGESET_CONFIG ?= airgap/imageset-config-4.22.yaml
+# Derived from global.clusterVersion — never a hard-coded minor, which
+# would silently mirror stale catalog content. Overridable via IMAGESET_CONFIG.
+CLUSTER_VERSION ?= $(shell python3 -c "import yaml; print((yaml.safe_load(open('values-global.yaml')) or {}).get('global', {}).get('clusterVersion') or '')" 2>/dev/null)
+IMAGESET_CONFIG ?= $(if $(CLUSTER_VERSION),airgap/imageset-config-$(CLUSTER_VERSION).yaml)
 OC_MIRROR_WORKSPACE ?= file://$(HOME)/oc-mirror-workspace
 
 .PHONY: airgap-mirror
 airgap-mirror: ## Mirror content to disconnected registry (requires MIRROR_REGISTRY)
 	@test -n "$(MIRROR_REGISTRY)" || { echo "MIRROR_REGISTRY is required (mirror root INCLUDING the org path, e.g. quay.example.com:443/mirror)"; exit 1; }
+	@test -n "$(IMAGESET_CONFIG)" || { echo "ERROR: cannot derive IMAGESET_CONFIG — global.clusterVersion is missing/empty in values-global.yaml. Set it (e.g. 4.22) or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
 	oc-mirror -c $(IMAGESET_CONFIG) \
 		--workspace $(OC_MIRROR_WORKSPACE) \
 		--dest-tls-verify=false \
