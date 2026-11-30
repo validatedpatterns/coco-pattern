@@ -222,7 +222,7 @@ clusterGroup:
       namespace: trustee-operator-system
       project: trustee
       chart: trustee
-      chartVersion: 0.10.*
+      chartVersion: 0.11.*
       annotations:
         argocd.argoproj.io/sync-wave: "20"
       extraValueFiles:
@@ -355,7 +355,7 @@ clusterGroup:
       namespace: openshift-sandboxed-containers-operator
       project: sandbox
       chart: sandboxed-policies
-      chartVersion: 0.2.*
+      chartVersion: 0.4.*
       annotations:
         argocd.argoproj.io/sync-wave: "20"
 
