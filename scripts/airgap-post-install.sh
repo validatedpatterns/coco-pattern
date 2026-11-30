@@ -1050,10 +1050,19 @@ cert_fingerprints() { # $1 = PEM bundle text
     local pem="$1" work f fp n=0
     work="$(mktemp -d)"
     printf '%s\n' "$pem" > "${work}/bundle.pem"
-    # One file per -----BEGIN CERTIFICATE----- block; leading
-    # non-certificate text lands in its own chunk and is skipped below.
-    if ! csplit -z -s -f "${work}/cert-" -b "%03d.pem" "${work}/bundle.pem" \
-            '/-----BEGIN CERTIFICATE-----/' '{*}' >/dev/null 2>&1; then
+    # One file per -----BEGIN CERTIFICATE----- block (python3, not csplit:
+    # the '{*}' repeat flag is GNU-only); leading text is skipped.
+    if ! python3 - "${work}/bundle.pem" "${work}" <<'PY'
+import pathlib, sys
+src, outdir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+text = src.read_text()
+marker = "-----BEGIN CERTIFICATE-----"
+i = 0
+for part in text.split(marker)[1:]:
+    (outdir / f"cert-{i:03d}.pem").write_text(marker + part)
+    i += 1
+PY
+    then
         rm -rf "$work"
         return 1
     fi
