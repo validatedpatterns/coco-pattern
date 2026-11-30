@@ -158,9 +158,9 @@ Pattern values pin the VP charts with a mix of ranges and exact pins:
 | clustergroup | `0.9.60` (exact) |
 | acm | `0.1.*` |
 | hashicorp-vault | `0.1.11` (exact) |
-| trustee | `0.10.*` |
+| trustee | `0.11.*` |
 | sandboxed-containers | `0.2.*` |
-| sandboxed-policies | `0.2.*` |
+| sandboxed-policies | `0.4.*` |
 | openshift-external-secrets | `0.0.*` |
 
 The range pins resolve to the **newest version within each range** at
