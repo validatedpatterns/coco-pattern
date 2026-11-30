@@ -14,6 +14,9 @@
 #      file removed after the step
 #   C. failure BETWEEN authfile creation and the verification call:
 #      no credential-bearing artefact survives the abort
+#   D. version mismatch: live cluster minor ≠ global.clusterVersion →
+#      hard fail naming the patterns-operator injection
+#   E. empty global.clusterVersion → hard fail
 # The retired assertions (SKOPEO_AUTHFILE precedence matrices, argv flag
 # permutations) re-encoded our own assumptions rather than observable
 # behaviour.
@@ -63,6 +66,8 @@ cat > "${WORK}/bin/oc" <<'MOCK'
 #!/usr/bin/env bash
 case "$*" in
     "image mirror "*) exit 0 ;;
+    "get clusterversion version -o json")
+        printf '%s' "${OC_LIVE_VERSION:-}"; exit 0 ;;
     *) echo "oc mock: unhandled: $*" >&2; exit 64 ;;
 esac
 MOCK
@@ -281,6 +286,64 @@ if [[ -z "$leaked" ]]; then
 else
     bad "credential leaked in leftover temp file: ${leaked}"
 fi
+
+# ── Extract the version assert + a no-clusterVersion values fixture ──
+sed -n '/^assert_cluster_version_matches() {/,/^}$/p' "$SCRIPT" > "${WORK}/func-version.sh"
+grep -q "^assert_cluster_version_matches() {" "${WORK}/func-version.sh" \
+    || { echo "FAIL: could not extract assert_cluster_version_matches"; exit 1; }
+mkdir -p "${WORK}/pattern-noversion"
+sed '/^  clusterVersion:/d' "${PATTERN_DIR}/values-global.yaml" \
+    > "${WORK}/pattern-noversion/values-global.yaml"
+
+run_version_assert() { # $1 = PATTERN_DIR for the run; sets RC/OUT/ERR
+    OUT="${WORK}/out-version" ERR="${WORK}/err-version"
+    (
+        export PATH MIRROR_REGISTRY
+        export PATTERN_DIR="$1" OC_LIVE_VERSION="${OC_LIVE_VERSION:-}"
+        info()  { echo "[INFO] $*"; }
+        warn()  { echo "[WARN] $*"; }
+        error() { echo "[ERROR] $*" >&2; }
+        step()  { echo "=== Step $1: $2 ==="; }
+        read_global_key() { # real parse of $PATTERN_DIR/values-global.yaml
+            python3 - "$1" "$2" <<'PY'
+import sys, yaml
+key, default = sys.argv[1], sys.argv[2]
+d = yaml.safe_load(open(f"{__import__('os').environ['PATTERN_DIR']}/values-global.yaml")) or {}
+for part in key.split('.'):
+    if not isinstance(d, dict) or part not in d:
+        print(default); sys.exit(0)
+    d = d[part]
+print('' if d is None else d)
+PY
+        }
+        # shellcheck disable=SC1090
+        source "${WORK}/func-version.sh"
+        assert_cluster_version_matches
+        echo "assert returned 0"
+    ) >"$OUT" 2>"$ERR"
+    RC=$?
+}
+
+# ── Case D: live 5.0.2 vs values 4.22 → hard fail ────────────────────
+OC_LIVE_VERSION='{"status":{"desired":{"version":"5.0.2"}}}'
+run_version_assert "${PATTERN_DIR}"    # real values: clusterVersion 4.22
+if [[ "$RC" -ne 0 ]] && grep -q "patterns-operator injects" "$ERR"; then
+    ok "version mismatch: live 5.0.2 vs values 4.22 exits 1, names the operator injection"
+else
+    bad "version mismatch: RC=$RC (must hard-fail before any write)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+
+# ── Case E: empty global.clusterVersion → hard fail ───────────────────
+OC_LIVE_VERSION='{"status":{"desired":{"version":"5.0.2"}}}'
+run_version_assert "${WORK}/pattern-noversion"
+if [[ "$RC" -ne 0 ]] && grep -q "global.clusterVersion is empty" "$ERR"; then
+    ok "empty clusterVersion: exits 1 with the values-file error"
+else
+    bad "empty clusterVersion: RC=$RC"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+unset OC_LIVE_VERSION
 
 echo
 echo "mirror-verify tests: $PASS passed, $FAIL failed"
