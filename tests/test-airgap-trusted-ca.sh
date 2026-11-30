@@ -13,6 +13,8 @@
 #   4. already anchored: idempotent no-op
 #   5. fingerprint completeness: a partially injected bundle never passes
 #   6. no labeled ConfigMap at all: warn (unverifiable), succeed
+#   7. leading non-certificate text (Bag Attributes) before the first
+#      PEM block is skipped by the splitter
 # The wider matrix this suite used to carry (empty/garbage bundles, read
 # failures, poll-loop timing) was retired in review: those are
 # straight-line guards, and asserting them through a hand-written oc mock
@@ -280,6 +282,28 @@ if [[ "$RC" == "0" ]] \
 else
     bad "no labeled ConfigMap: RC=$RC (must warn and succeed)"
     sed 's/^/    /' "$OUT" | head -6; sed 's/^/    /' "$ERR" | head -4
+fi
+
+# ── 7. Leading non-certificate text before the first PEM block ──────
+# openssl keystore/P7B exports prepend 'Bag Attributes' prose; the
+# python splitter must skip it, not treat it as (part of) a certificate.
+bagged="Bag Attributes:
+    friendlyName: mirror-ca
+    localKeyID: 54 69 6D 65
+${CA_DATA}"
+fp_plain="$(bash -c 'source "${1:?}"; cert_fingerprints "${2:?}"' \
+    _ "${WORK}/func-cert_fingerprints.sh" "$CA_DATA")"
+fp_bagged="$(bash -c 'source "${1:?}"; cert_fingerprints "${2:?}"' \
+    _ "${WORK}/func-cert_fingerprints.sh" "$bagged")"
+if [[ -n "$fp_bagged" && "$fp_bagged" == "$fp_plain" ]]; then
+    ok "leading non-certificate text (Bag Attributes) skipped: identical fingerprints"
+else
+    bad "leading text changed the split: plain='${fp_plain}' bagged='${fp_bagged}'"
+fi
+if [[ "$(grep -c . <<<"$fp_bagged")" -eq 2 ]]; then
+    ok "both certificates found after leading text (2 fingerprints)"
+else
+    bad "expected 2 fingerprints after leading text, got $(grep -c . <<<"$fp_bagged")"
 fi
 
 echo

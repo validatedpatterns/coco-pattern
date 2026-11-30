@@ -423,6 +423,8 @@ cd ~/coco-pattern
 
 export MIRROR_REGISTRY=quay.example.com:443/mirror  # org path included (Quay)
 
+make airgap-preflight   # prerequisites + values checks only, no cluster writes
+
 scripts/airgap-post-install.sh
 
 ```

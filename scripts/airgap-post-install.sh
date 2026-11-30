@@ -99,17 +99,25 @@ airgap_overlay_path() {
     echo "${PATTERN_DIR}/overrides/values-baremetal-airgap-${suffix}.yaml"
 }
 
-# Hard-fail when the live cluster minor ≠ global.clusterVersion: the
-# patterns-operator injects the live version OVER the values file.
+# $1 = version string → major.minor (4.22.17 → 4.22, 5.0.0-rc.1 → 5.0),
+# or empty when it does not start with major.minor digits.
+minor_of() {
+    if [[ "$1" =~ ^([0-9]+)\.([0-9]+) ]]; then printf '%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; fi
+}
+
+# Hard-fail when the live cluster minor ≠ global.clusterVersion: patterns-operator
+# v0.0.83 injects the live version (pattern_controller.go:673-681, argo.go:740).
 assert_cluster_version_matches() {
-    local json live_version live values_minor dots
-    if ! json=$(oc get clusterversion version -o json 2>/dev/null) \
-            || [[ -z "$json" ]]; then
-        error "Cannot read clusterversion/version from the cluster (oc get"
-        error "failed) — cannot check the cluster minor. Refusing to continue."
+    local oc_out rc=0 live_version live values_raw values_minor
+    oc_out=$(oc get clusterversion version -o json 2>&1) || rc=$?
+    if [[ $rc -ne 0 || -z "$oc_out" ]]; then
+        error "Cannot read clusterversion/version from the cluster:"
+        error "  ${oc_out:-<no output>}"
+        error "Check KUBECONFIG and RBAC (reading clusterversion needs"
+        error "cluster-reader or higher). Refusing to continue."
         exit 1
     fi
-    live_version=$(printf '%s' "$json" | python3 -c '
+    live_version=$(printf '%s' "$oc_out" | python3 -c '
 import json, sys
 try:
     cur = json.load(sys.stdin)
@@ -122,30 +130,37 @@ try:
 except ValueError:
     pass
 ' 2>/dev/null) || live_version=""
-    # Strip the z-stream (5.0.2 → 5.0, 4.22.17 → 4.22); keep x.y as-is.
-    dots="${live_version//[^.]/}"
-    if [[ "${#dots}" -ge 2 ]]; then
-        live="${live_version%.*}"
-    else
-        live="$live_version"
-    fi
-    values_minor=$(read_global_key global.clusterVersion '')
+    # Same normalisation on both sides: z-streams and pre-release
+    # suffixes are stripped (5.0.2 → 5.0, 5.0.0-rc.1 → 5.0).
+    live=$(minor_of "$live_version")
+    values_raw=$(read_global_key global.clusterVersion '')
+    values_minor=$(minor_of "$values_raw")
     if [[ -z "$live" ]]; then
         error "Live cluster version unreadable (no status.desired.version in"
-        error "clusterversion/version). Refusing to continue."
+        error "clusterversion/version — got '${live_version}'). Refusing to continue."
         exit 1
     fi
-    if [[ -z "$values_minor" ]]; then
+    if [[ -z "$values_raw" ]]; then
         error "global.clusterVersion is empty in values-global.yaml —"
         error "cannot check it against the live cluster version."
         exit 1
     fi
+    if [[ -z "$values_minor" ]]; then
+        error "global.clusterVersion '${values_raw}' in values-global.yaml is"
+        error "not a major.minor value — set it to e.g. \"5.0\". The derived"
+        error "overlay/imageset filenames use exactly this string."
+        exit 1
+    fi
     if [[ "$live" != "$values_minor" ]]; then
         error "Live cluster minor (${live}) does not match global.clusterVersion"
-        error "(${values_minor}). The patterns-operator injects the live"
-        error "ClusterVersion as a Helm parameter, overriding values-global.yaml —"
+        error "(${values_minor}) in values-global.yaml. The patterns-operator injects the"
+        error "live ClusterVersion as a Helm parameter over the values file —"
         error "Argo would render ${live} catalogs while the mirror carries"
-        error "${values_minor} content. Align them before anything is written."
+        error "${values_minor} content. If the cluster was upgraded after the"
+        error "mirror ran: set global.clusterVersion to \"${live}\" in"
+        error "values-global.yaml and re-run 'make airgap-mirror'. If the value"
+        error "was bumped ahead of the install: install a ${values_minor}"
+        error "cluster or revert global.clusterVersion to \"${live}\"."
         exit 1
     fi
     info "Cluster minor matches global.clusterVersion (${values_minor})"
@@ -178,11 +193,19 @@ validate_prereqs() {
     step 1 "Validate prerequisites"
 
     local missing=()
-    for cmd in oc git python3; do
+    for cmd in oc git python3 openssl; do
         command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
     done
     if [[ ${#missing[@]} -gt 0 ]]; then
         error "Missing required commands: ${missing[*]}"
+        exit 1
+    fi
+
+    # pyyaml: without it every values read silently returns the default.
+    if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+        error "python3 cannot import yaml (pyyaml missing) — every"
+        error "values-global.yaml read silently returns empty. Install"
+        error "python3-pyyaml (e.g. 'dnf install python3-pyyaml') and re-run."
         exit 1
     fi
 
@@ -233,8 +256,10 @@ validate_prereqs() {
         if ! grep -rq -- "operator-index-v${cs_suffix}" "$cs_dir" 2>/dev/null; then
             error "No cs-*-operator-index-v${cs_suffix} CatalogSources in"
             error "$cs_dir — the workspace was mirrored for a different minor"
-            error "than global.clusterVersion (${cluster_version}). Re-run"
-            error "'make airgap-mirror' with the matching imageset."
+            error "than global.clusterVersion (${cluster_version}). Either set"
+            error "global.clusterVersion to the minor the workspace carries, or"
+            error "re-run 'make airgap-mirror' (no IMAGESET_CONFIG override) to"
+            error "mirror the configured minor ${cluster_version}."
             exit 1
         fi
         info "oc-mirror resources: $cs_dir"
@@ -529,24 +554,11 @@ repoint_default_catalog_subscriptions() {
     step "3d" "Repoint default-catalog subscriptions to mirrored catalogs"
 
     # Derive the oc-mirror catalog suffix from global.clusterVersion
-    # (4.22 → v4-22), matching the operator index tags in the imageset.
+    # (4.22 → v4-22); no fallback — validate_prereqs guarantees it non-empty.
     local cluster_version catalog_suffix
     cluster_version=$(read_global_key global.clusterVersion '')
-    if [[ -n "${cluster_version}" ]]; then
-        catalog_suffix="v${cluster_version//./-}"
-        info "Catalog suffix -${catalog_suffix} (from global.clusterVersion ${cluster_version})"
-    else
-        # Fallback: derive from the CatalogSources oc-mirror actually created.
-        catalog_suffix=$(oc get catalogsources -n openshift-marketplace \
-            -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null \
-            | grep -oE 'index-v[0-9]+-[0-9]+' | head -1 | sed 's/.*index-//' || true)
-        if [[ -z "${catalog_suffix}" ]]; then
-            error "Cannot derive the catalog suffix: global.clusterVersion is empty"
-            error "and no cs-*-index-v* CatalogSources exist in openshift-marketplace."
-            exit 1
-        fi
-        warn "Catalog suffix -${catalog_suffix} derived from live CatalogSources (clusterVersion empty)"
-    fi
+    catalog_suffix="v${cluster_version//./-}"
+    info "Catalog suffix -${catalog_suffix} (from global.clusterVersion ${cluster_version})"
 
     local map="
 redhat-operators:cs-redhat-operator-index-${catalog_suffix}
@@ -1255,6 +1267,7 @@ configure_cluster_trusted_ca() {
     # one that exists must carry EVERY user-bundle certificate.
     local labeled_cms deadline=$(( SECONDS + ${CA_RECONCILE_TIMEOUT_SECONDS:-180} ))
     local line ns name cmdata cm_fps fp matched examined
+    local poll="${CA_RECONCILE_POLL_SECONDS:-15}"
     while (( SECONDS < deadline )); do
         # Structured listing (namespace + name per line): `-o name` prints
         # only `configmap/<name>` with no namespace, even with -A.
@@ -1269,7 +1282,8 @@ configure_cluster_trusted_ca() {
             # A minimal cluster may have no inject-trusted-cabundle
             # ConfigMap at all — nothing to verify, not a failure.
             warn "No inject-trusted-cabundle ConfigMap exists yet — cannot"
-            warn "verify bundle reconciliation on this cluster."
+            warn "verify bundle reconciliation on this cluster. Re-check with:"
+            warn "  oc get configmaps -A -l config.openshift.io/inject-trusted-cabundle=true"
             return 0
         fi
         examined=0
@@ -1300,10 +1314,16 @@ configure_cluster_trusted_ca() {
                 return
             fi
         done <<< "$labeled_cms"
-        sleep "${CA_RECONCILE_POLL_SECONDS:-15}"
+        # Sleep only what remains of the budget: a fixed poll interval
+        # here could overshoot the deadline by a full interval.
+        local remaining=$(( deadline - SECONDS ))
+        if (( remaining > 0 )); then
+            sleep "$(( remaining < poll ? remaining : poll ))"
+        fi
     done
     error "trustedCA pointer is set, but no inject-trusted-cabundle ConfigMap"
-    error "picked up the user CA within ${CA_RECONCILE_TIMEOUT_SECONDS:-180}s — the injection may be wedged"
+    error "picked up the user CA within ${CA_RECONCILE_TIMEOUT_SECONDS:-180}s"
+    error "(CA_RECONCILE_TIMEOUT_SECONDS) — the injection may be wedged"
     error "(check 'oc get clusteroperators' for degraded config components)."
     error "Continuing would risk the ArgoCD repo-server failing its first"
     error "chart fetch (x509: unknown authority)."
@@ -1601,6 +1621,7 @@ case "$MODE" in
         # minor vs values-global.yaml) plus the local values preflight.
         validate_prereqs
         preflight_local_config
+        info "Preflight passed — no cluster writes were performed."
         exit 0
         ;;
 esac
