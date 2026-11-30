@@ -203,7 +203,7 @@ airgap-mirror: ## Mirror content to disconnected registry (requires MIRROR_REGIS
 		docker://$(MIRROR_REGISTRY) --v2
 
 .PHONY: airgap-post-install
-airgap-post-install: ## Post-install bootstrap (after airgap-mirror + labctl apply-mirror-resources)
+airgap-post-install: ## Post-install bootstrap (run after airgap-mirror)
 	@MIRROR_REGISTRY="$(MIRROR_REGISTRY)" OC_MIRROR_WORKSPACE="$(OC_MIRROR_WORKSPACE)" \
 		scripts/airgap-post-install.sh
 
