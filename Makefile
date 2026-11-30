@@ -200,7 +200,10 @@ OC_MIRROR_WORKSPACE ?= file://$(HOME)/oc-mirror-workspace
 .PHONY: airgap-mirror
 airgap-mirror: ## Mirror content to disconnected registry (requires MIRROR_REGISTRY)
 	@test -n "$(MIRROR_REGISTRY)" || { echo "MIRROR_REGISTRY is required (mirror root INCLUDING the org path, e.g. quay.example.com:443/mirror)"; exit 1; }
-	@test -n "$(IMAGESET_CONFIG)" || { echo "ERROR: cannot derive IMAGESET_CONFIG — global.clusterVersion is missing/empty in values-global.yaml. Set it (e.g. 4.22) or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
+	@test -f values-global.yaml || { echo "ERROR: values-global.yaml not found — run make from the pattern root."; exit 1; }
+	@python3 -c 'import yaml' >/dev/null 2>&1 || { echo "ERROR: python3 pyyaml is not importable — global.clusterVersion cannot be read. Install python3-pyyaml or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
+	@test -n "$(CLUSTER_VERSION)" || { python3 -c "import yaml; yaml.safe_load(open('values-global.yaml'))" >/dev/null 2>&1 && echo "ERROR: global.clusterVersion is missing or empty in values-global.yaml (the file parses fine). Set it (e.g. 5.0) or pass IMAGESET_CONFIG=... explicitly." || echo "ERROR: values-global.yaml does not parse as YAML — fix the file or pass IMAGESET_CONFIG=... explicitly."; exit 1; }
+	@test -f "$(IMAGESET_CONFIG)" || { echo "ERROR: IMAGESET_CONFIG '$(IMAGESET_CONFIG)' (derived from global.clusterVersion=$(CLUSTER_VERSION)) does not exist. Available imagesets:"; ls airgap/imageset-config-*.yaml 2>/dev/null || echo "  (none found under airgap/)"; exit 1; }
 	oc-mirror -c $(IMAGESET_CONFIG) \
 		--workspace $(OC_MIRROR_WORKSPACE) \
 		--dest-tls-verify=false \
@@ -210,6 +213,11 @@ airgap-mirror: ## Mirror content to disconnected registry (requires MIRROR_REGIS
 airgap-post-install: ## Post-install bootstrap (run after airgap-mirror)
 	@MIRROR_REGISTRY="$(MIRROR_REGISTRY)" OC_MIRROR_WORKSPACE="$(OC_MIRROR_WORKSPACE)" \
 		scripts/airgap-post-install.sh
+
+.PHONY: airgap-preflight
+airgap-preflight: ## Check prerequisites + local values only (no cluster writes)
+	@MIRROR_REGISTRY="$(MIRROR_REGISTRY)" OC_MIRROR_WORKSPACE="$(OC_MIRROR_WORKSPACE)" \
+		scripts/airgap-post-install.sh --preflight-only
 
 .PHONY: airgap-repoint-subs
 airgap-repoint-subs: ## Re-run the default-catalog subscription repoint (safety net; safe any time, e.g. after MCH deploys)

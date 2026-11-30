@@ -16,7 +16,11 @@
 #      no credential-bearing artefact survives the abort
 #   D. version mismatch: live cluster minor ≠ global.clusterVersion →
 #      hard fail naming the patterns-operator injection
+#   D2-D4. matching minor → exit 0: plain, z-stream in the values
+#      file (4.22.17), pre-release live payload (5.0.0-rc.1)
 #   E. empty global.clusterVersion → hard fail
+#   F. `oc get clusterversion` fails → hard fail surfacing stderr
+#   G. clusterversion object with no status.desired → hard fail
 # The retired assertions (SKOPEO_AUTHFILE precedence matrices, argv flag
 # permutations) re-encoded our own assumptions rather than observable
 # behaviour.
@@ -67,6 +71,12 @@ cat > "${WORK}/bin/oc" <<'MOCK'
 case "$*" in
     "image mirror "*) exit 0 ;;
     "get clusterversion version -o json")
+        # OC_EXIT models a failed `oc get` (RBAC, connectivity); stderr
+        # is what M2's 2>&1 capture must surface in the error message.
+        if [[ "${OC_EXIT:-0}" != "0" ]]; then
+            echo "Error from server (Forbidden): clusterversions.config.openshift.io \"version\" is forbidden: User \"test\" cannot get resource" >&2
+            exit "${OC_EXIT}"
+        fi
         printf '%s' "${OC_LIVE_VERSION:-}"; exit 0 ;;
     *) echo "oc mock: unhandled: $*" >&2; exit 64 ;;
 esac
@@ -287,11 +297,25 @@ else
     bad "credential leaked in leftover temp file: ${leaked}"
 fi
 
-# ── Extract the version assert + a no-clusterVersion values fixture ──
-sed -n '/^assert_cluster_version_matches() {/,/^}$/p' "$SCRIPT" > "${WORK}/func-version.sh"
+# ── Extract the version assert + helper + values fixtures ────────────
+# minor_of must be extracted too: assert_cluster_version_matches calls it.
+sed -n '/^minor_of() {/,/^}$/p;/^assert_cluster_version_matches() {/,/^}$/p' \
+    "$SCRIPT" > "${WORK}/func-version.sh"
+grep -q "^minor_of() {" "${WORK}/func-version.sh" \
+    || { echo "FAIL: could not extract minor_of"; exit 1; }
 grep -q "^assert_cluster_version_matches() {" "${WORK}/func-version.sh" \
     || { echo "FAIL: could not extract assert_cluster_version_matches"; exit 1; }
-mkdir -p "${WORK}/pattern-noversion"
+# Fixtures, not the repo's live values: the cases below must stay correct
+# whatever clusterVersion the branch under test happens to carry.
+mkdir -p "${WORK}/pattern-4-22" "${WORK}/pattern-4-22-17" "${WORK}/pattern-5-0" \
+    "${WORK}/pattern-noversion"
+for v in 4.22 4.22.17 5.0; do
+    d="${WORK}/pattern-$(sed 's/\./-/g' <<<"$v")"
+    sed "s/^  clusterVersion:.*/  clusterVersion: \"$v\"/" \
+        "${PATTERN_DIR}/values-global.yaml" > "${d}/values-global.yaml"
+    grep -q "^  clusterVersion: \"$v\"" "${d}/values-global.yaml" \
+        || { echo "fixture failed for $v"; exit 1; }
+done
 sed '/^  clusterVersion:/d' "${PATTERN_DIR}/values-global.yaml" \
     > "${WORK}/pattern-noversion/values-global.yaml"
 
@@ -299,7 +323,8 @@ run_version_assert() { # $1 = PATTERN_DIR for the run; sets RC/OUT/ERR
     OUT="${WORK}/out-version" ERR="${WORK}/err-version"
     (
         export PATH MIRROR_REGISTRY
-        export PATTERN_DIR="$1" OC_LIVE_VERSION="${OC_LIVE_VERSION:-}"
+        export PATTERN_DIR="$1" OC_LIVE_VERSION="${OC_LIVE_VERSION:-}" \
+               OC_EXIT="${OC_EXIT:-0}"
         info()  { echo "[INFO] $*"; }
         warn()  { echo "[WARN] $*"; }
         error() { echo "[ERROR] $*" >&2; }
@@ -325,12 +350,44 @@ PY
 }
 
 # ── Case D: live 5.0.2 vs values 4.22 → hard fail ────────────────────
+# Fixture values, not the repo's: the case must hold on any branch.
 OC_LIVE_VERSION='{"status":{"desired":{"version":"5.0.2"}}}'
-run_version_assert "${PATTERN_DIR}"    # real values: clusterVersion 4.22
-if [[ "$RC" -ne 0 ]] && grep -q "patterns-operator injects" "$ERR"; then
-    ok "version mismatch: live 5.0.2 vs values 4.22 exits 1, names the operator injection"
+run_version_assert "${WORK}/pattern-4-22"
+if [[ "$RC" -ne 0 ]] && grep -q "patterns-operator injects" "$ERR" \
+    && grep -q "make airgap-mirror" "$ERR"; then
+    ok "version mismatch: live 5.0.2 vs values 4.22 exits 1, names the operator injection + both fixes"
 else
     bad "version mismatch: RC=$RC (must hard-fail before any write)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+
+# ── Case D2: matching minor → pass (happy path) ──────────────────────
+OC_LIVE_VERSION='{"status":{"desired":{"version":"4.22.17"}}}'
+run_version_assert "${WORK}/pattern-4-22"
+if [[ "$RC" -eq 0 ]] && grep -q "Cluster minor matches" "$OUT"; then
+    ok "matching minor: values 4.22 vs live 4.22.17 exits 0 with the match message"
+else
+    bad "matching minor: RC=$RC"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+
+# ── Case D3: z-stream in the VALUES file must not fail the check ────
+OC_LIVE_VERSION='{"status":{"desired":{"version":"4.22.17"}}}'
+run_version_assert "${WORK}/pattern-4-22-17"
+if [[ "$RC" -eq 0 ]] && grep -q "Cluster minor matches global.clusterVersion (4.22)" "$OUT"; then
+    ok "both sides normalised: values 4.22.17 vs live 4.22.17 exits 0 (compared as 4.22)"
+else
+    bad "values z-stream: RC=$RC (must normalise, not compare 4.22.17 against 4.22)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+
+# ── Case D4: pre-release live payload must normalise to the minor ────
+OC_LIVE_VERSION='{"status":{"desired":{"version":"5.0.0-rc.1"}}}'
+run_version_assert "${WORK}/pattern-5-0"
+if [[ "$RC" -eq 0 ]] && grep -q "Cluster minor matches global.clusterVersion (5.0)" "$OUT"; then
+    ok "pre-release payload: live 5.0.0-rc.1 normalises to 5.0, exits 0"
+else
+    bad "pre-release payload: RC=$RC (5.0.0-rc.1 must not truncate to 5.0.0-rc)"
     sed 's/^/    /' "$ERR" | head -6
 fi
 
@@ -343,7 +400,29 @@ else
     bad "empty clusterVersion: RC=$RC"
     sed 's/^/    /' "$ERR" | head -6
 fi
-unset OC_LIVE_VERSION
+
+# ── Case F: `oc get clusterversion` itself fails → reason surfaced ───
+OC_LIVE_VERSION="" OC_EXIT=1
+run_version_assert "${WORK}/pattern-4-22"
+if [[ "$RC" -ne 0 ]] && grep -q "Cannot read clusterversion/version" "$ERR" \
+    && grep -q "Forbidden" "$ERR"; then
+    ok "oc get failure: exits 1, surfaces the captured error (RBAC vs transient)"
+else
+    bad "oc get failure: RC=$RC (the stderr reason must reach the message)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+
+# ── Case G: clusterversion object with no status.desired → error ────
+OC_LIVE_VERSION='{"apiVersion":"config.openshift.io/v1","kind":"ClusterVersion"}'
+OC_EXIT=0
+run_version_assert "${WORK}/pattern-4-22"
+if [[ "$RC" -ne 0 ]] && grep -q "unreadable" "$ERR"; then
+    ok "no status.desired: exits 1 with the unreadable-version error"
+else
+    bad "no status.desired: RC=$RC (must not pass on a version-less object)"
+    sed 's/^/    /' "$ERR" | head -6
+fi
+unset OC_LIVE_VERSION OC_EXIT
 
 echo
 echo "mirror-verify tests: $PASS passed, $FAIL failed"
