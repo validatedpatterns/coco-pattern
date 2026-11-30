@@ -204,7 +204,8 @@ validate_prereqs() {
     # Full bootstrap only: steps 3/3b apply the oc-mirror cluster-resources.
     # Missing/empty resources used to warn-and-skip and the run then reported
     # success with no CatalogSources — fail before any cluster write instead.
-    if [[ "$MODE" == "full" ]]; then
+    # Preflight mode shares the gate: it must see the same workspace.
+    if [[ "$MODE" == "full" || "$MODE" == "preflight" ]]; then
         local cs_dir="${OC_MIRROR_WORKSPACE}/working-dir/cluster-resources"
         if [[ ! -d "$cs_dir" ]]; then
             error "No oc-mirror cluster-resources at $cs_dir"
@@ -217,6 +218,23 @@ validate_prereqs() {
         if [[ -z "$(find "$cs_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
             error "oc-mirror cluster-resources directory is empty: $cs_dir"
             error "The mirror run did not finish, or --workspace points elsewhere."
+            exit 1
+        fi
+        # The workspace must carry CatalogSources for the CONFIGURED minor
+        # (cs-*-operator-index-v<minor-with-dashes>), not another one.
+        local cluster_version cs_suffix
+        cluster_version=$(read_global_key global.clusterVersion '')
+        if [[ -z "$cluster_version" ]]; then
+            error "global.clusterVersion is empty in values-global.yaml —"
+            error "cannot check the oc-mirror workspace matches the minor."
+            exit 1
+        fi
+        cs_suffix="${cluster_version//./-}"
+        if ! grep -rq -- "operator-index-v${cs_suffix}" "$cs_dir" 2>/dev/null; then
+            error "No cs-*-operator-index-v${cs_suffix} CatalogSources in"
+            error "$cs_dir — the workspace was mirrored for a different minor"
+            error "than global.clusterVersion (${cluster_version}). Re-run"
+            error "'make airgap-mirror' with the matching imageset."
             exit 1
         fi
         info "oc-mirror resources: $cs_dir"
