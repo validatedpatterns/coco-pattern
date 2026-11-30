@@ -108,7 +108,7 @@ minor_of() {
 # Hard-fail when the live cluster minor ≠ global.clusterVersion: patterns-operator
 # v0.0.83 injects the live version (pattern_controller.go:673-681, argo.go:740).
 assert_cluster_version_matches() {
-    local oc_out rc=0 live_version live values_raw values_minor oc_err
+    local oc_out rc=0 live_version live values_raw values_minor oc_err suggested
     # Capture stderr to a file, NOT `2>&1`: a successful `oc get` may still
     # emit warnings (e.g. "W1130 … warnings.go"), and merging them into
     # oc_out would corrupt the JSON payload and fail a healthy cluster.
@@ -164,8 +164,12 @@ except ValueError:
     # nonexistent filenames. The LIVE version legitimately carries a
     # z-stream and is normalised via minor_of above.
     if [[ ! "$values_raw" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        # Suggest the value's own major.minor (5.0.2 → "5.0"), not a
+        # hardcoded example; unparseable input falls back to a generic one.
+        suggested="$(minor_of "$values_raw")"
+        [[ -n "$suggested" ]] || suggested="5.0"
         error "global.clusterVersion '${values_raw}' in values-global.yaml must"
-        error "be exactly major.minor — use \"4.22\", not \"4.22.17\". The"
+        error "be exactly major.minor — use \"${suggested}\", not \"${values_raw}\". The"
         error "derived overlay/imageset/catalog names use this exact string."
         exit 1
     fi
@@ -243,6 +247,18 @@ validate_prereqs() {
         exit 1
     fi
 
+    if ! oc whoami >/dev/null 2>&1; then
+        error "Cannot connect to cluster. Check KUBECONFIG."
+        exit 1
+    fi
+    info "Cluster: $(oc whoami --show-server 2>/dev/null)"
+    info "Mirror:  $MIRROR_REGISTRY"
+    # The patterns-operator injects the live ClusterVersion over the values
+    # file; the two must agree before anything is written. Deliberately runs
+    # BEFORE the workspace gate below: a live-cluster divergence is the
+    # likelier root cause and its message names both sides.
+    assert_cluster_version_matches
+
     # Full bootstrap only: steps 3/3b apply the oc-mirror cluster-resources.
     # Missing/empty resources used to warn-and-skip and the run then reported
     # success with no CatalogSources — fail before any cluster write instead.
@@ -283,16 +299,6 @@ validate_prereqs() {
         fi
         info "oc-mirror resources: $cs_dir"
     fi
-
-    if ! oc whoami >/dev/null 2>&1; then
-        error "Cannot connect to cluster. Check KUBECONFIG."
-        exit 1
-    fi
-    info "Cluster: $(oc whoami --show-server 2>/dev/null)"
-    info "Mirror:  $MIRROR_REGISTRY"
-    # The patterns-operator injects the live ClusterVersion over the values
-    # file; the two must agree before anything is written.
-    assert_cluster_version_matches
 }
 
 # ─── Step 2: Disable default CatalogSources ─────────────────────
