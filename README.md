@@ -30,9 +30,7 @@ Azure deployments use peer-pods, which provision confidential VMs (`Standard_DCa
 
 Breaking change from v5. Upgrades to OSC 1.13 / Trustee 1.2, adds full airgap (disconnected) deployment support, and introduces experimental KubeVirt TDX VM workloads.
 
-- **8.0** — OSC 1.13 / Trustee 1.2 upgrade. KBS TOML rewrite, RVPS format alignment, operator CSV pins, trustee-chart v0.10.0. Airgap deployment support: single mirror-registry architecture, `oc-mirror` v2, `airgap-post-install.sh` bootstrap, `DEPLOY-RUNBOOK.md` operational guide. Requires OCP 4.22+.
-
-OpenShift 5.0 is also supported on a narrower scope — **bare-metal Intel TDX, OCP 5.0.2, RHCOS 9 payload**, both connectivity modes. Live qualification ran on the feature content merged into the `deploy/ocp5-airgap-20261125` and `deploy/ocp5-connected-20261125` branches (up to `34a5e85` / `00fc5a7`); nothing after that — including the current `feat/ocp5-compatibility` head — has been live-run, and is verified by schema validation (`make validate-schema`) and the mocked `oc`/`skopeo` suites only. To deploy: set `global.clusterVersion: "5.0"`, mirror with `IMAGESET_CONFIG=airgap/imageset-config-5.0.yaml`, and install with the node OS stream pinned to RHCOS 9 (`--os-image-stream rhel-9` on install tooling that supports it — the qualified deploy runs the RHCOS 9 payload). Changing `clusterVersion` alone is not sufficient — see the qualified-scope section in `airgap/DEPLOY-RUNBOOK.md` (RHEL 10 payloads and all other topologies are unverified on 5.0). Version-specific behaviour: the Intel DCAP subscription pins `stable` on 5.0 (`intel-tdx-dcap-operator` v0.27.0, OwnNamespace install mode) while 4.22 keeps `alpha`; when moving a cluster to 5.0, Intel does not support an in-place upgrade from the `alpha` v0.1.0 bundle — uninstall the old operator before redeploying.
+- **8.0** — adds OpenShift 5.0 support alongside OCP 4.22. OSC 1.13 / Trustee 1.2 upgrade. KBS TOML rewrite, RVPS format alignment, operator CSV pins, trustee-chart v0.10.0. Airgap deployment support: single mirror-registry architecture, `oc-mirror` v2, `airgap-post-install.sh` bootstrap, `DEPLOY-RUNBOOK.md` operational guide. Requires OCP 4.22 (the qualified baseline; later 4.x minors are not covered by this release's validation); OpenShift 5.0 is supported on the qualified scope — see [OpenShift 5.0 support](#openshift-50-support).
 
 **Key changes from v5:**
 
@@ -44,6 +42,20 @@ OpenShift 5.0 is also supported on a narrower scope — **bare-metal Intel TDX, 
 - **TDX PCK lifecycle:** Make targets export platform data, generate PCK cache material on a connected low-side host, and import it into the disconnected high-side cluster. See [D-2: PCK Provisioning](airgap/DEPLOY-RUNBOOK.md#d-2-pck-provisioning-parallel-with-d-1) in the air-gap runbook.
 - **Experimental:** KubeVirt TDX confidential VMs (`charts/all/kubevirtconfidential/`, `charts/all/kubevirtvm/`). Disabled by default. Requires Intel TDX hardware and KubeVirt post-v1.8.4 for full QGS attestation. See chart readmes for details.
 
+### OpenShift 5.0 support
+
+OpenShift 5.0 is supported alongside 4.22, on a narrower scope:
+
+**Changing `clusterVersion` alone is not sufficient — see *How to deploy* below.**
+
+- **Qualified scope:** bare-metal Intel TDX, OCP 5.0.2, RHCOS 9 payload, both connected and disconnected modes.
+- **Qualification basis:** live qualification ran on the feature content merged into the `deploy/ocp5-airgap-20261125` and `deploy/ocp5-connected-20261125` branches in a fork (`butler54/coco-pattern`), not in this repository, up to `34a5e85` / `00fc5a7`. Nothing after that — including the current `feat/ocp5-compatibility` head — has been live-run; post-qualification content is covered by the mocked `oc`/`skopeo` suites in `tests/` and by CI schema validation (`make validate-schema`); it is not hardware-qualified.
+- **How to deploy:**
+  - Set `global.clusterVersion: "5.0"` — the airgap imageset config (`airgap/imageset-config-5.0.yaml`) is derived from it automatically; pass `IMAGESET_CONFIG=<path>` explicitly to bypass the derivation.
+  - Install with the node OS stream pinned to RHCOS 9; see the payload-stream pin in [B-1: Generate the ISO](airgap/DEPLOY-RUNBOOK.md#b-1-generate-the-iso).
+- **Unverified on 5.0:** RHEL 10 payloads, AMD SEV-SNP and GPU bare-metal profiles, and other topologies. See the qualified-scope section in [`airgap/DEPLOY-RUNBOOK.md`](airgap/DEPLOY-RUNBOOK.md#qualified-scope).
+- **Intel DCAP on 5.0:** the subscription pins `stable` (`intel-tdx-dcap-operator` v0.27.0, OwnNamespace install mode) while 4.22 keeps `alpha`. When moving a cluster to 5.0, Intel does not support an in-place upgrade from the `alpha` v0.1.0 bundle — uninstall the old operator before redeploying.
+
 ### Previous versions
 
 | Version | Trustee | OSC | Min OCP | Notes |
@@ -53,6 +65,8 @@ OpenShift 5.0 is also supported on a narrower scope — **bare-metal Intel TDX, 
 | **3.*** | 0.4.* (Tech Preview) | 1.10.* | 4.16+ | |
 | **2.*** | 0.3.* (Tech Preview) | 1.9.* | 4.16+ | |
 | **1.0.0** | 0.2.0 (Tech Preview) | 1.8.1 | 4.16+ | |
+
+Release history for the 6.x–7.x series is published on the [GitHub releases page](https://github.com/validatedpatterns/coco-pattern/releases).
 
 ### Airgap (disconnected) deployment
 
@@ -70,7 +84,7 @@ For air-gapped bare metal environments, see [`airgap/DEPLOY-RUNBOOK.md`](airgap/
 - A low-side host with Intel PCS access for mirroring, collateral collection, and PCK generation. A connected bastion with access to both Intel PCS and the target cluster can run the combined PCK target.
 - A registry to serve as the mirror — a Quay org (default) or a `docker.io/library/registry:2` container (Appendix A)
 - `scripts/git-http-server.py` serving pattern repos over smart HTTP (required by the patterns-operator's go-git client)
-- All operator images, OCI Helm charts, and workload images mirrored via `airgap/imageset-config-4.22.yaml`
+- All operator images, OCI Helm charts, and workload images mirrored via the imageset config for your cluster version — `airgap/imageset-config-4.22.yaml` by default, `airgap/imageset-config-5.0.yaml` for OCP 5.0 (derived from `global.clusterVersion`)
 
 ## Setup
 
@@ -78,13 +92,13 @@ For air-gapped bare metal environments, see [`airgap/DEPLOY-RUNBOOK.md`](airgap/
 
 **Azure deployments:**
 
-- OpenShift 4.22+ cluster on Azure (self-managed via `openshift-install` or ARO)
+- OpenShift 4.22 cluster on Azure (self-managed via `openshift-install` or ARO); OpenShift 5.0 is unverified on Azure — see [OpenShift 5.0 support](#openshift-50-support)
 - Azure `Standard_DCas_v5` VM quota in your target region (these are confidential computing VMs and are not available in all regions). See the note below for more details.
 - Azure DNS hosting the cluster's DNS zone
 
 **Bare metal deployments:**
 
-- OpenShift 4.22+ cluster on bare metal with Intel TDX or AMD SEV-SNP hardware
+- OpenShift 4.22 cluster on bare metal with Intel TDX or AMD SEV-SNP hardware; OpenShift 5.0 is supported on the qualified Intel TDX scope — see [OpenShift 5.0 support](#openshift-50-support)
 - BIOS/firmware configured to enable TDX or SEV-SNP
 - Available block devices for LVMS storage (auto-discovered)
 - For Intel TDX: an Intel PCS API key from [api.portal.trustedservices.intel.com](https://api.portal.trustedservices.intel.com/)
@@ -131,7 +145,7 @@ The importer discovers the QGS DaemonSet from the `pck-certs-watcher` pod owner 
 1. Set `main.clusterGroupName: trusted-hub` in `values-global.yaml`
 2. Deploy the hub cluster: `./pattern.sh make install`
 3. Wait for ACM (`MultiClusterHub`) to reach `Running` state on the hub
-4. Provision a second OpenShift 4.22+ cluster on Azure for the spoke
+4. Provision a second OpenShift 4.22 cluster on Azure for the spoke
 5. Import the spoke into ACM with label `clusterGroup=azure-spoke`
    (see [importing a cluster](https://validatedpatterns.io/learn/importing-a-cluster/))
 6. ACM will automatically deploy the `azure-spoke` clusterGroup applications (sandboxed containers, workloads) to the imported cluster
