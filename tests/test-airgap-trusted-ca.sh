@@ -124,21 +124,24 @@ export OC_CALLS="${WORK}/calls"
 run_func() { # runs the extracted step; RC, stdout OUT, stderr ERR
     OUT="$WORK/out" ERR="$WORK/err"
     if (
+        # OC_CALLS is re-exported for the subshell only — by design
+        # shellcheck disable=SC2030
         export PATH="${WORK}/bin:$PATH" OC_CALLS="$OC_CALLS"
         export OC_CA_DATA="${OC_CA_DATA:-}" OC_FAIL_PATCH_TEST="${OC_FAIL_PATCH_TEST:-}" \
                OC_CONCURRENT_ANCHOR="${OC_CONCURRENT_ANCHOR:-}" \
                CA_RECONCILE_TIMEOUT_SECONDS="${CA_RECONCILE_TIMEOUT_SECONDS:-180}" \
                CA_RECONCILE_POLL_SECONDS="${CA_RECONCILE_POLL_SECONDS:-15}"
         export PATTERN_DIR="${WORK}/pattern"
-        # shellcheck disable=SC1090
+        # runtime-generated fixtures, not present at lint time
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/helpers.sh"
-        # shellcheck disable=SC1090
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func-read_cluster_field.sh"
-        # shellcheck disable=SC1090
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func-read_cluster_snapshot.sh"
-        # shellcheck disable=SC1090
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func-cert_fingerprints.sh"
-        # shellcheck disable=SC1090
+        # shellcheck disable=SC1090,SC1091
         source "${WORK}/func-configure_cluster_trusted_ca.sh"
         configure_cluster_trusted_ca
     ) >"$OUT" 2>"$ERR"; then
@@ -166,15 +169,21 @@ PY
 }
 HELPERS
 
+# OC_CALLS is appended to inside the run_func subshell by design — the
+# counts below read the log file the subshell (and its oc mock) wrote.
+# shellcheck disable=SC2031
 patch_calls() { awk '/patch proxy cluster/{n++} END{print n+0}' "$OC_CALLS" 2>/dev/null; }
 # One snapshot per decision: the anchor and the patch precondition's
 # resourceVersion must come from ONE proxy read (two reads re-open the
 # clobber window the json-patch test op exists to close).
+# shellcheck disable=SC2031
 proxy_gets() { awk '/^get proxy cluster -o json$/{n++} END{print n+0}' "$OC_CALLS" 2>/dev/null; }
+# shellcheck disable=SC2031
 proxy_gets_before_patch() {
     awk '/^patch proxy cluster/{exit} /^get proxy cluster -o json$/{n++} END{print n+0}' \
         "$OC_CALLS" 2>/dev/null
 }
+# shellcheck disable=SC2031
 reset_state() {
     : > "${WORK}/state/trustedca"
     echo "100" > "${WORK}/state/rv"
@@ -230,14 +239,17 @@ fi
 # json-patch resourceVersion test exists to close; the counter keeps a
 # future refactor from silently re-opening it.
 # (`rc` from case 3 is reused: same state, the call log is what matters.)
+# shellcheck disable=SC2031
 snapshot_rv="$(grep '^patch proxy cluster' "$OC_CALLS" \
     | grep -o '"path":"/metadata/resourceVersion","value":"[^"]*"' \
     | sed 's/.*"value":"//; s/"$//' | head -1)"
+# shellcheck disable=SC2031
 if [[ "$RC" == "0" && "$(proxy_gets_before_patch)" == "1" ]] \
     && [[ "$snapshot_rv" == "100" ]] && [[ "$(proxy_gets)" == "2" ]]; then
     ok "single proxy snapshot: 1 GET before the patch, rv from it, 1 readback after"
 else
     bad "snapshot reads: before_patch=$(proxy_gets_before_patch) total=$(proxy_gets) rv='${snapshot_rv}' RC=$RC"
+    # shellcheck disable=SC2031
     sed 's/^/    /' "$OC_CALLS" | head -8
 fi
 

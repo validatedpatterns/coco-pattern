@@ -344,8 +344,12 @@ create_catalog_sources() {
     [[ $applied -eq 0 ]] && warn "No cs-*.yaml files found in $cs_dir"
 
     # Delete CatalogSources not present in current oc-mirror output
-    local current_names
-    current_names=$(ls "$cs_dir"/cs-*.yaml 2>/dev/null | xargs -I{} basename {} .yaml | paste -sd '|')
+    local current_names="" cs_base
+    for cs_file in "$cs_dir"/cs-*.yaml; do
+        [[ -f "$cs_file" ]] || continue
+        cs_base="${cs_file##*/}"
+        current_names+="${current_names:+|}${cs_base%.yaml}"
+    done
     if [[ -n "$current_names" ]]; then
         while IFS= read -r stale_ref; do
             [[ -z "$stale_ref" ]] && continue
@@ -752,7 +756,10 @@ text = open('${overlay}').read()
 for m in sorted(set(re.findall(r'cs-[a-z-]+-index-v[0-9-]+', text))):
     print(m)
 " 2>/dev/null) || catalogs=""
-    local missing=0 absent=0 never_ready=0
+    # Named missing_count, not missing: validate_prereqs owns an array
+    # called `missing` (missing commands), and shellcheck's scope
+    # analysis flags the name reuse across functions.
+    local missing_count=0 absent=0 never_ready=0
     while IFS= read -r cs; do
         [[ -z "$cs" ]] && continue
         # Absent is a config error — count it and move on, no waiting.
@@ -761,7 +768,7 @@ for m in sorted(set(re.findall(r'cs-[a-z-]+-index-v[0-9-]+', text))):
         # a multi-GB index image before reporting READY.
         if ! oc get catalogsource "$cs" -n openshift-marketplace >/dev/null 2>&1; then
             error "  $cs: absent from openshift-marketplace"
-            missing=$((missing + 1))
+            missing_count=$((missing_count + 1))
             absent=$((absent + 1))
             continue
         fi
@@ -787,11 +794,11 @@ for m in sorted(set(re.findall(r'cs-[a-z-]+-index-v[0-9-]+', text))):
             fi
         else
             error "  $cs: never became READY within 300s"
-            missing=$((missing + 1))
+            missing_count=$((missing_count + 1))
             never_ready=$((never_ready + 1))
         fi
     done <<< "$catalogs"
-    if [[ $missing -gt 0 ]]; then
+    if [[ $missing_count -gt 0 ]]; then
         error "The airgap overlay references catalogs that are either absent"
         error "from openshift-marketplace or never became READY within 300s"
         error "(absent: $absent, never READY: $never_ready)."
