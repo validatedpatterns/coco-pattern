@@ -62,6 +62,29 @@ therefore NOT sufficient for a qualified 5.0 deploy — the imageset,
 the payload stream and (for pre-DCAP-v0.27.0 clusters) the Intel DCAP
 migration notes below all apply.
 
+### Chart-version deltas (trustee `0.11.0`, sandboxed-policies `0.4.0`)
+
+`trustee` 0.11.0 defaults `kbs.snp.vcekKdsUrl` to the online AMD KDS, so the chains that enable SNP
+with no VCEK secrets — the baremetal chain (via `overrides/values-snp-vcek.yaml`) and
+`values-baremetal-hub.yaml` — now render a KDS source where 0.10.2 rendered `OfflineStore`. With VCEK
+secrets generated, `OfflineStore` is tried first and KDS is a fallback, so a cache miss on a connected
+cluster now fetches from AMD; on an airgap cluster that miss is a failed egress attempt. Offline-only
+deployments must add the pin to the trustee app's `overrides:` list, preserving the entries already
+there:
+
+```yaml
+        - name: kbs.snp.vcekKdsUrl
+          value: ""
+```
+
+That list is replaced wholesale by the `amd-snp` profile overlay, so the pin has to live in whichever
+overlay assembles the list for the topology, never in the generated `overrides/values-snp-vcek.yaml`.
+The `baremetal-hub` chain does not load that generated file at all, so generation alone does not
+provision VCEK material for a hub.
+
+`trustee` 0.11.0 also gates `kbs.extraSecrets` on `global.clusterPlatform != "Azure"`, which is why
+the pattern no longer carries an Azure `extraSecrets: []` override.
+
 ## Architecture
 
 ```text
@@ -158,9 +181,9 @@ Pattern values pin the VP charts with a mix of ranges and exact pins:
 | clustergroup | `0.9.60` (exact) |
 | acm | `0.1.*` |
 | hashicorp-vault | `0.1.11` (exact) |
-| trustee | `0.10.*` |
+| trustee | `0.11.0` (exact) |
 | sandboxed-containers | `0.2.*` |
-| sandboxed-policies | `0.2.*` |
+| sandboxed-policies | `0.4.0` (exact) |
 | openshift-external-secrets | `0.0.*` |
 
 The range pins resolve to the **newest version within each range** at

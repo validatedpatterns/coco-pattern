@@ -30,13 +30,13 @@ Azure deployments use peer-pods, which provision confidential VMs (`Standard_DCa
 
 Breaking change from v5. Upgrades to OSC 1.13 / Trustee 1.2, adds full airgap (disconnected) deployment support, and introduces experimental KubeVirt TDX VM workloads.
 
-- **8.0** — adds OpenShift 5.0 support alongside OCP 4.22. OSC 1.13 / Trustee 1.2 upgrade. KBS TOML rewrite, RVPS format alignment, operator CSV pins, trustee-chart v0.10.0. Airgap deployment support: single mirror-registry architecture, `oc-mirror` v2, `airgap-post-install.sh` bootstrap, `DEPLOY-RUNBOOK.md` operational guide. Requires OCP 4.22 (the qualified baseline; later 4.x minors are not covered by this release's validation); OpenShift 5.0 is supported on the qualified scope — see [OpenShift 5.0 support](#openshift-50-support).
+- **8.0** — adds OpenShift 5.0 support alongside OCP 4.22. OSC 1.13 / Trustee 1.2 upgrade. KBS TOML rewrite, RVPS format alignment, operator CSV pins, trustee-chart v0.10.0 at release. Airgap deployment support: single mirror-registry architecture, `oc-mirror` v2, `airgap-post-install.sh` bootstrap, `DEPLOY-RUNBOOK.md` operational guide. Requires OCP 4.22 (the qualified baseline; later 4.x minors are not covered by this release's validation); OpenShift 5.0 is supported on the qualified scope — see [OpenShift 5.0 support](#openshift-50-support).
 
 **Key changes from v5:**
 
 - **Operator upgrade:** OSC 1.12 → 1.13, Trustee 1.1 → 1.2. Breaking API changes in KBS configuration and RVPS reference value format.
 - **Airgap support:** Full disconnected deployment on bare metal via a single mirror-registry. Includes `oc-mirror` imageset configs, `airgap-post-install.sh` for bootstrap (CatalogSources, IDMS/ITMS, NeverContactSource policy normalisation, ArgoCD CA injection, Git HTTP server), and a step-by-step operational runbook at `airgap/DEPLOY-RUNBOOK.md`.
-- **Chart architecture:** trustee-chart moved to OCI Helm artifact (`quay.io/validatedpatterns/trustee:0.10.0`). Kyverno chart vendored under `charts/vendor/`. External charts (sandboxed-containers, sandboxed-policies) remain OCI.
+- **Chart architecture:** trustee-chart moved to OCI Helm artifact (`quay.io/validatedpatterns/trustee:0.11.0`; per-chart pins are listed in the imageset pin table in `airgap/DEPLOY-RUNBOOK.md`). Kyverno chart vendored under `charts/vendor/`. External charts (sandboxed-containers, sandboxed-policies) remain OCI.
 - **TDX MachineConfig:** QGS socket port `socket_port=0` now deployed via MachineConfig drop-in (replaces manual `sed` workaround).
 - **DCAP collateral:** `collect-dcap-collateral.sh` uses `pcsclient.py fetch -p E5` with `jq` fixup for QeIdentity (Red Hat OSC 1.13 disconnected TDX procedure).
 - **TDX PCK lifecycle:** Make targets export platform data, generate PCK cache material on a connected low-side host, and import it into the disconnected high-side cluster. See [D-2: PCK Provisioning](airgap/DEPLOY-RUNBOOK.md#d-2-pck-provisioning-parallel-with-d-1) in the air-gap runbook.
@@ -49,11 +49,12 @@ OpenShift 5.0 is supported alongside 4.22, on a narrower scope:
 **Changing `clusterVersion` alone is not sufficient — see *How to deploy* below.**
 
 - **Qualified scope:** bare-metal Intel TDX, OCP 5.0.2, RHCOS 9 payload, both connected and disconnected modes.
-- **Qualification basis:** live qualification ran on the feature content merged into the `deploy/ocp5-airgap-20261125` and `deploy/ocp5-connected-20261125` branches in a fork (`butler54/coco-pattern`), not in this repository, up to `34a5e85` / `00fc5a7`. Nothing after that — including the current `feat/ocp5-compatibility` head — has been live-run; post-qualification content is covered by the mocked `oc`/`skopeo` suites in `tests/` and by CI schema validation (`make validate-schema`); it is not hardware-qualified.
+- **Qualification basis:** live qualification ran on the feature content merged into the `deploy/ocp5-airgap-20261125` and `deploy/ocp5-connected-20261125` branches in a fork (`butler54/coco-pattern`), not in this repository, up to `34a5e85` / `00fc5a7`. Nothing after that — including the current `feat/ocp5-compatibility` head — has been live-run, apart from the chart-pin update called out under **Chart pins** below; other post-qualification content is covered by the mocked `oc`/`skopeo` suites in `tests/` and by CI schema validation (`make validate-schema`) and is not hardware-qualified.
 - **How to deploy:**
   - Set `global.clusterVersion: "5.0"` — the airgap imageset config (`airgap/imageset-config-5.0.yaml`) is derived from it automatically; pass `IMAGESET_CONFIG=<path>` explicitly to bypass the derivation.
   - Install with the node OS stream pinned to RHCOS 9; see the payload-stream pin in [B-1: Generate the ISO](airgap/DEPLOY-RUNBOOK.md#b-1-generate-the-iso).
 - **Unverified on 5.0:** RHEL 10 payloads, AMD SEV-SNP and GPU bare-metal profiles, and other topologies. See the qualified-scope section in [`airgap/DEPLOY-RUNBOOK.md`](airgap/DEPLOY-RUNBOOK.md#qualified-scope).
+- **Chart pins:** trustee `0.11.0` and sandboxed-policies `0.4.0` were live-run on OCP 5.0.2 — bare-metal Intel TDX connected and disconnected, and a single Azure cluster (peer-pods, `az-snp-vtpm`). 4.22 is covered by render identity only, and AMD SEV-SNP bare metal was not run.
 - **Intel DCAP on 5.0:** the subscription pins `stable` (`intel-tdx-dcap-operator` v0.27.0, OwnNamespace install mode) while 4.22 keeps `alpha`. When moving a cluster to 5.0, Intel does not support an in-place upgrade from the `alpha` v0.1.0 bundle — uninstall the old operator before redeploying.
 
 ### Previous versions
