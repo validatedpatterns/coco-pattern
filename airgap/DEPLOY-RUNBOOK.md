@@ -62,18 +62,25 @@ therefore NOT sufficient for a qualified 5.0 deploy — the imageset,
 the payload stream and (for pre-DCAP-v0.27.0 clusters) the Intel DCAP
 migration notes below all apply.
 
-### Chart-version deltas (trustee `0.11.*`, sandboxed-policies `0.4.*`)
+### Chart-version deltas (trustee `0.11.0`, sandboxed-policies `0.4.0`)
 
 `trustee` 0.11.0 defaults `kbs.snp.vcekKdsUrl` to the online AMD KDS, so the chains that enable SNP
 with no VCEK secrets — the baremetal chain (via `overrides/values-snp-vcek.yaml`) and
 `values-baremetal-hub.yaml` — now render a KDS source where 0.10.2 rendered `OfflineStore`. With VCEK
 secrets generated, `OfflineStore` is tried first and KDS is a fallback, so a cache miss on a connected
 cluster now fetches from AMD; on an airgap cluster that miss is a failed egress attempt. Offline-only
-deployments must therefore set `kbs.snp.vcekKdsUrl: ""` in the same trustee `overrides:` list their
-topology assembles — that list is replaced wholesale by the `amd-snp` profile overlay, so the pin has to
-live there or in the airgap overlay that carries it, never in the generated
-`overrides/values-snp-vcek.yaml`. The `baremetal-hub` chain does not load that generated file at all, so
-generation alone does not provision VCEK material for a hub.
+deployments must add the pin to the trustee app's `overrides:` list, preserving the entries already
+there:
+
+```yaml
+        - name: kbs.snp.vcekKdsUrl
+          value: ""
+```
+
+That list is replaced wholesale by the `amd-snp` profile overlay, so the pin has to live in whichever
+overlay assembles the list for the topology, never in the generated `overrides/values-snp-vcek.yaml`.
+The `baremetal-hub` chain does not load that generated file at all, so generation alone does not
+provision VCEK material for a hub.
 
 `trustee` 0.11.0 also gates `kbs.extraSecrets` on `global.clusterPlatform != "Azure"`, which is why
 the pattern no longer carries an Azure `extraSecrets: []` override.
