@@ -139,7 +139,7 @@ mirror:
     # values pin 0.1.11 exactly (chart 0.1.11 deploys vault:2.1.2-ubi)
     - name: quay.io/validatedpatterns/hashicorp-vault:0.1.11
     - name: quay.io/validatedpatterns/openshift-external-secrets:0.0.4
-    - name: quay.io/validatedpatterns/trustee:0.11.0
+    - name: quay.io/validatedpatterns/trustee:0.12.0
     - name: quay.io/validatedpatterns/sandboxed-containers:0.2.1
     - name: quay.io/validatedpatterns/sandboxed-policies:0.4.0
 

@@ -158,7 +158,7 @@ clusterGroup:
       namespace: trustee-operator-system
       project: trustee
       chart: trustee
-      chartVersion: 0.11.0
+      chartVersion: 0.12.0
       annotations:
         argocd.argoproj.io/sync-wave: "20"
       extraValueFiles:
