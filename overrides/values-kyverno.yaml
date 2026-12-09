@@ -33,8 +33,12 @@ crds:
 # finalizers as a diff: root OutOfSync -> selfHeal strips them ->
 # controller re-adds, forever (kyverno is the only pattern chart with
 # helm pre-delete hooks, hence the only one flapping). The hooks only
-# matter at uninstall time and the webhook configurations are app-managed
-# resources removed by the foreground-finalizer cascade anyway.
+# matter at uninstall time. Note that disabling them does NOT make
+# uninstall clean: the webhook configurations created by the kyverno
+# controller (8, with failurePolicy: Fail) are not Helm-rendered or
+# ArgoCD-owned resources, so they are NOT removed on uninstall.
+# Clustergroup uninstall is not supported or recommended (see the repo
+# README) — test the pattern on fresh clusters instead.
 webhooksCleanup:
   enabled: false
   securityContext: null
