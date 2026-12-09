@@ -10,6 +10,7 @@
     security_policy_flavour: "{{ global.coco.securityPolicyFlavour | default('insecure') }}"
     template_src: "initdata-default.toml.tpl"
     debug_template_src: "initdata-debug.toml.tpl"
+    failing_template_src: "initdata-failing.toml.tpl"
   tasks:
     - name: Create temporary working directory
       ansible.builtin.tempfile:
@@ -81,6 +82,7 @@
       ansible.builtin.set_fact:
         rendered_path: "{{ tmpdir.path }}/rendered.toml"
         debug_rendered_path: "{{ tmpdir.path }}/debug-rendered.toml"
+        failing_rendered_path: "{{ tmpdir.path }}/failing-rendered.toml"
 
     - name: Render default template to temp file
       ansible.builtin.template:
@@ -92,6 +94,12 @@
       ansible.builtin.template:
         src: "{{ debug_template_src }}"
         dest: "{{ debug_rendered_path }}"
+        mode: "0600"
+
+    - name: Render failing template to temp file
+      ansible.builtin.template:
+        src: "{{ failing_template_src }}"
+        dest: "{{ failing_rendered_path }}"
         mode: "0600"
 
     - name: Read raw aa.toml from rendered template
@@ -142,6 +150,18 @@
       register: debug_raw_policy_rego
       changed_when: false
 
+    - name: Read raw policy.rego from failing template
+      ansible.builtin.shell: |
+        set -o pipefail
+        python3 -c "
+        import tomllib
+        with open('{{ failing_rendered_path }}', 'rb') as f:
+            data = tomllib.load(f)
+        print(data['data']['policy.rego'], end='')
+        "
+      register: failing_raw_policy_rego
+      changed_when: false
+
     - name: Gzip and base64 encode the default rendered content
       ansible.builtin.shell: |
         set -o pipefail
@@ -156,6 +176,13 @@
       register: debug_initdata_encoded
       changed_when: false
 
+    - name: Gzip and base64 encode the failing rendered content
+      ansible.builtin.shell: |
+        set -o pipefail
+        cat "{{ failing_rendered_path }}" | gzip | base64 -w0
+      register: failing_initdata_encoded
+      changed_when: false
+
     - name: Compute raw SHA-256 hash of default initdata
       ansible.builtin.shell: |
         set -o pipefail
@@ -168,6 +195,13 @@
         set -o pipefail
         sha256sum "{{ debug_rendered_path }}" | cut -d' ' -f1
       register: debug_raw_hash
+      changed_when: false
+
+    - name: Compute raw SHA-256 hash of failing initdata
+      ansible.builtin.shell: |
+        set -o pipefail
+        sha256sum "{{ failing_rendered_path }}" | cut -d' ' -f1
+      register: failing_raw_hash
       changed_when: false
 
     - name: Register init data pcr into a var
@@ -188,6 +222,16 @@
         hash_cmd='import sys,hashlib; print(hashlib.sha256(bytes.fromhex(sys.stdin.read())).hexdigest())'
         PCR8_HASH=$(echo -n "${hash_input}" | python3 -c "${hash_cmd}") && echo $PCR8_HASH
       register: debug_pcr8_hash
+      changed_when: false
+
+    - name: Register failing init data pcr into a var
+      ansible.builtin.shell: |
+        set -o pipefail
+        initial_pcr=0000000000000000000000000000000000000000000000000000000000000000
+        hash_input="${initial_pcr}{{ failing_raw_hash.stdout }}"
+        hash_cmd='import sys,hashlib; print(hashlib.sha256(bytes.fromhex(sys.stdin.read())).hexdigest())'
+        PCR8_HASH=$(echo -n "${hash_input}" | python3 -c "${hash_cmd}") && echo $PCR8_HASH
+      register: failing_pcr8_hash
       changed_when: false
 
     - name: Create/update default initdata ConfigMap
@@ -233,3 +277,29 @@
             aa.toml: "{{ raw_aa_toml.stdout }}"
             cdh.toml: "{{ raw_cdh_toml.stdout }}"
             policy.rego: "{{ debug_raw_policy_rego.stdout }}"
+
+    # Deliberate attestation-FAILURE demonstration payload: same semantics
+    # as debug but a different byte stream (different RAW_HASH/PCR8_HASH),
+    # so it is NOT in the RVPS reference values and workloads bootstrapped
+    # with it must fail init_data appraisal.
+    - name: Create/update failing initdata ConfigMap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig | default(omit) }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: "initdata-failing"
+            namespace: "imperative"
+            labels:
+              coco.io/type: initdata
+          data:
+            INITDATA: "{{ failing_initdata_encoded.stdout }}"
+            PCR8_HASH: "{{ failing_pcr8_hash.stdout }}"
+            RAW_HASH: "{{ failing_raw_hash.stdout }}"
+            version: "0.1.0"
+            algorithm: "sha256"
+            aa.toml: "{{ raw_aa_toml.stdout }}"
+            cdh.toml: "{{ raw_cdh_toml.stdout }}"
+            policy.rego: "{{ failing_raw_policy_rego.stdout }}"
