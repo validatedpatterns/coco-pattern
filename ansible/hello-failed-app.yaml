@@ -1,0 +1,52 @@
+---
+# Applies the standalone hello-failed ArgoCD Application.
+#
+# Deliberately NOT a clusterGroup.applications child: hello-failed is the
+# expected-attestation-FAILURE demonstration workload and its Degraded
+# health must not roll up into the pattern's app-of-apps. The imperative
+# job applies it directly; deleting the pattern does not delete it.
+#
+# Values come from the imperative values ConfigMap (-e "@/values/values.yaml"):
+# global.repoURL / global.targetRevision / global.vpArgoNamespace and
+# clusterGroup.targetCluster are set by pattern-install and the clustergroup
+# chart — the same sources every other pattern Application renders from.
+- name: Create standalone hello-failed ArgoCD Application
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    kubeconfig: "{{ lookup('env', 'KUBECONFIG') }}"
+    argocd_namespace: "{{ global.vpArgoNamespace | default('openshift-gitops') }}"
+    repo_url: "{{ global.repoURL | default('') }}"
+    target_revision: "{{ global.targetRevision | default('main') }}"
+    target_cluster: "{{ clusterGroup.targetCluster | default('in-cluster') }}"
+  tasks:
+    - name: Fail if the pattern repo URL is not set
+      ansible.builtin.fail:
+        msg: "global.repoURL is empty — pattern-install must set it (inferred from the local git remote)"
+      when: repo_url | length == 0
+
+    - name: Apply hello-failed Application (standalone, not a clustergroup child)
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig | default(omit) }}"
+        state: present
+        definition:
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: hello-failed
+            namespace: "{{ argocd_namespace }}"
+          spec:
+            project: workloads
+            source:
+              repoURL: "{{ repo_url }}"
+              targetRevision: "{{ target_revision }}"
+              path: charts/coco-supported/hello-failed
+            destination:
+              namespace: hello-openshift
+              name: "{{ target_cluster }}"
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true

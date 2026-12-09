@@ -1,0 +1,62 @@
+# Deliberate attestation-FAILURE demonstration workload.
+#
+# This Deployment bootstraps the kata agent with the initdata-failing
+# ConfigMap — a payload that is semantically identical to debug-initdata
+# but hashes differently and is deliberately absent from the RVPS
+# reference values. The pod is therefore expected to NEVER run:
+# init_data appraisal fails and the CVM never starts.
+#
+# This chart must NEVER be added to clusterGroup.applications (its
+# Degraded health must not roll up into the pattern) — it is deployed
+# only by the standalone hello-failed ArgoCD Application applied by the
+# hello-failed-app imperative job. Do not add initdata-failing to the
+# RVPS reference values either.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-failed
+  labels:
+    app: hello-failed
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hello-failed
+  template:
+    metadata:
+      labels:
+        app: hello-failed
+      annotations:
+        peerpods: "true"
+        coco.io/initdata-configmap: initdata-failing
+        io.katacontainers.config.runtime.create_container_timeout: "900"
+    spec:
+      runtimeClassName: {{ include "hello-failed.runtimeClassName" . }}
+      containers:
+        - name: hello-failed
+          image: {{ include "hello-failed.image" (dict "root" $ "image" .Values.image) }}
+          {{- /* OCP 5.0 CRI-O guest-pull defect (issue #176): force the pull on
+                5.0 kata-cc* and kata-remote; everything else keeps the default. */}}
+          {{- if and (eq .Values.global.clusterVersion "5.0") (or (hasPrefix "kata-cc" (default "" .Values.global.coco.runtimeClassName)) (eq (default "" .Values.global.coco.runtimeClassName) "kata-remote")) }}
+          imagePullPolicy: Always
+          {{- end }}
+          volumeMounts:
+            - name: initdata
+              mountPath: /opt/confidential-containers/initdata
+              readOnly: true
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: initdata
+          configMap:
+            name: initdata-failing
+            optional: false

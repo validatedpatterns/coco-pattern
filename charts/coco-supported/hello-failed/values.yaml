@@ -1,0 +1,22 @@
+# Chart-specific values
+# Common values are inherited from values-global.yaml
+
+image: registry.redhat.io/ubi9/httpd-24@sha256:68a91ff691092f455fea682330c499588747231c16516cd4f35aff821e6847f2
+
+# Runtime class for confidential containers.
+# When empty, auto-detected from global.clusterPlatform (kata-remote for Azure/AWS, kata-cc otherwise).
+# Bare metal: set to "kata-cc" via values-global.yaml global.coco.runtimeClassName.
+runtimeClassName: ""
+
+# Global values used by this chart (overridden by values-global.yaml)
+global:
+  clusterPlatform: ""  # Cluster platform: "Azure" or "AWS" - determines runtime class
+  clusterVersion: ""   # OCP minor, e.g. "4.22" or "5.0"
+  # Airgap mode comes from values-global.yaml (global.airgap); the default here
+  # is connected so standalone chart rendering uses upstream registries.
+  airgap: false
+  # Mirror root (org-prefixed for Quay targets) — required when airgap is true.
+  # The workload charts rewrite their images against it; see _helpers.tpl.
+  mirrorRegistry: ""
+  coco:
+    runtimeClassName: ""

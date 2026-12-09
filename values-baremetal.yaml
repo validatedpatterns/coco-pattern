@@ -528,3 +528,10 @@ clusterGroup:
       playbook: ansible/reconcile-kataconfig-gpu.yaml
       verbosity: -vvv
       timeout: 600
+    # Applies the standalone hello-failed Application (expected-failure
+    # demo workload) — intentionally outside clusterGroup.applications so
+    # its Degraded health does not roll up into the pattern.
+    - name: hello-failed-app
+      playbook: ansible/hello-failed-app.yaml
+      verbosity: -vvv
+      timeout: 600
