@@ -373,6 +373,23 @@ clusterGroup:
         automated:
           prune: true
 
+    # Expected-FAILURE demonstration workload (see the chart for details).
+    # Regular child app: its Deployment carries
+    # argocd.argoproj.io/ignore-healthcheck: "true" so the pod's deliberate
+    # attestation failure (CreateContainerError) does not degrade this
+    # Application's health. Do not add initdata-failing to the RVPS
+    # reference values.
+    hello-failed:
+      name: hello-failed
+      namespace: hello-openshift
+      project: workloads
+      path: charts/coco-supported/hello-failed
+      annotations:
+        argocd.argoproj.io/sync-wave: "30"
+      syncPolicy:
+        automated:
+          prune: true
+
     kbs-access-curl:
       name: kbs-access-curl
       namespace: kbs-access
@@ -526,12 +543,5 @@ clusterGroup:
       timeout: 3600
     - name: reconcile-kataconfig-gpu
       playbook: ansible/reconcile-kataconfig-gpu.yaml
-      verbosity: -vvv
-      timeout: 600
-    # Applies the standalone hello-failed Application (expected-failure
-    # demo workload) — intentionally outside clusterGroup.applications so
-    # its Degraded health does not roll up into the pattern.
-    - name: hello-failed-app
-      playbook: ansible/hello-failed-app.yaml
       verbosity: -vvv
       timeout: 600

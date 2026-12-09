@@ -6,17 +6,27 @@
 # reference values. The pod is therefore expected to NEVER run:
 # init_data appraisal fails and the CVM never starts.
 #
-# This chart must NEVER be added to clusterGroup.applications (its
-# Degraded health must not roll up into the pattern) — it is deployed
-# only by the standalone hello-failed ArgoCD Application applied by the
-# hello-failed-app imperative job. Do not add initdata-failing to the
-# RVPS reference values either.
+# Deployed as a regular clustergroup child application. The expected
+# failure below must not mark the Application Degraded, so the
+# Deployment carries an explicit health-check exclusion annotation.
+# Do not add initdata-failing to the RVPS reference values.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: hello-failed
   labels:
     app: hello-failed
+  annotations:
+    # Last (and only) sync-wave in this chart — nothing follows this
+    # resource, so wave-gating can never mask the exclusion below.
+    argocd.argoproj.io/sync-wave: "10"
+    # Explicit health-check exclusion (ArgoCD >= 3.2, annotation honoured
+    # by controller/health.go): this Deployment's pod MUST fail attestation
+    # (CreateContainerError after the KBS PolicyDeny) — that is the
+    # demonstration. Without this annotation the Deployment reports
+    # Degraded and rolls up into the hello-failed Application health;
+    # with it, the Application stays Healthy while the pod keeps failing.
+    argocd.argoproj.io/ignore-healthcheck: "true"
 spec:
   replicas: 1
   strategy:
