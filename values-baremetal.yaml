@@ -222,7 +222,7 @@ clusterGroup:
       namespace: trustee-operator-system
       project: trustee
       chart: trustee
-      chartVersion: 0.11.0
+      chartVersion: 0.12.0
       annotations:
         argocd.argoproj.io/sync-wave: "20"
       extraValueFiles:
@@ -369,6 +369,23 @@ clusterGroup:
       # Airgap: the chart rewrites its image against global.mirrorRegistry
       # (see charts/coco-supported/<chart>/templates/_helpers.tpl) — no
       # overrides needed here in either mode.
+      syncPolicy:
+        automated:
+          prune: true
+
+    # Expected-FAILURE demonstration workload (see the chart for details).
+    # Regular child app: its Deployment carries
+    # argocd.argoproj.io/ignore-healthcheck: "true" so the pod's deliberate
+    # attestation failure (CreateContainerError) does not degrade this
+    # Application's health. Do not add initdata-failing to the RVPS
+    # reference values.
+    hello-failed:
+      name: hello-failed
+      namespace: hello-openshift
+      project: workloads
+      path: charts/coco-supported/hello-failed
+      annotations:
+        argocd.argoproj.io/sync-wave: "30"
       syncPolicy:
         automated:
           prune: true

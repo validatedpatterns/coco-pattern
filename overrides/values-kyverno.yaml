@@ -24,7 +24,23 @@ crds:
     wgpolicyk8s:
       policyreports: false
       clusterpolicyreports: false
+# Do not render the helm pre-delete hook Jobs (webhook-config removal +
+# scale-to-zero). ArgoCD >= 3.5 maps `helm.sh/hook: pre-delete` to ArgoCD
+# PreDelete hooks, which makes the application controller add
+# pre-delete-finalizer.argocd.argoproj.io[.../cleanup] to the kyverno
+# Application. The clustergroup chart renders only the foreground
+# resources-finalizer, so the root app-of-apps saw those controller-added
+# finalizers as a diff: root OutOfSync -> selfHeal strips them ->
+# controller re-adds, forever (kyverno is the only pattern chart with
+# helm pre-delete hooks, hence the only one flapping). The hooks only
+# matter at uninstall time. Note that disabling them does NOT make
+# uninstall clean: the webhook configurations created by the kyverno
+# controller (8, with failurePolicy: Fail) are not Helm-rendered or
+# ArgoCD-owned resources, so they are NOT removed on uninstall.
+# Clustergroup uninstall is not supported or recommended (see the repo
+# README) — test the pattern on fresh clusters instead.
 webhooksCleanup:
+  enabled: false
   securityContext: null
 test:
   securityContext: null

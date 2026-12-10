@@ -1,0 +1,6 @@
+apiVersion: v2
+description: Deliberate attestation-FAILURE demonstration workload (clustergroup child; expected-failure Deployment excluded from health via argocd.argoproj.io/ignore-healthcheck). Never add initdata-failing to the RVPS reference values
+keywords:
+- pattern
+name: hello-failed
+version: 0.1.0

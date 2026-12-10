@@ -111,6 +111,10 @@ For air-gapped bare metal environments, see [`airgap/DEPLOY-RUNBOOK.md`](airgap/
 - OpenShift pull secret saved at `~/pull-secret.json` (download from [console.redhat.com](https://console.redhat.com/openshift/downloads)), or point elsewhere via the `PULL_SECRET` environment variable
 - Fork the repository — ArgoCD reconciles cluster state against your fork, so changes must be pushed to your remote
 
+### Uninstalling
+
+Uninstalling a clustergroup (`make uninstall`) is **not supported or recommended**. Pattern testing assumes fresh clusters. Some resources are created by controllers at runtime rather than rendered by Helm or owned by ArgoCD — for example, Kyverno's admission webhook configurations — and these are not cleaned up on uninstall, which can leave a cluster in a state where admission webhooks block subsequent workloads.
+
 ### Secrets and reference value setup
 
 These scripts generate the cryptographic material and attestation reference values needed by Trustee. Run them once before your first deployment.
