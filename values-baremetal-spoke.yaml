@@ -129,6 +129,24 @@ clusterGroup:
         automated:
           prune: true
 
+    # Expected-failure demo: default-deny image policy — valid initdata,
+    # deliberately non-pinned image (ubi9/ubi by tag) → "Denied by
+    # policy" at the in-guest pull; not the KBS PolicyDeny that
+    # hello-failed produces. Its Deployment carries
+    # argocd.argoproj.io/ignore-healthcheck: "true" so the deliberate
+    # failure does not degrade this Application's health. Its image must
+    # never appear in the generated pinned allow-list.
+    hello-denied:
+      name: hello-denied
+      namespace: hello-openshift
+      project: workloads
+      path: charts/coco-supported/hello-denied
+      annotations:
+        argocd.argoproj.io/sync-wave: "30"
+      syncPolicy:
+        automated:
+          prune: true
+
     kbs-access-curl:
       name: kbs-access-curl
       namespace: kbs-access

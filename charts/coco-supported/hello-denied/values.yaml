@@ -1,0 +1,26 @@
+# Chart-specific values
+# Common values are inherited from values-global.yaml
+
+# Deliberately NOT digest-pinned: the default-deny demo needs an image
+# the pinned policy does not allow. Never add this reference to the
+# generated pinned allow-list (scripts/gen-pinned-policy.py excludes
+# this chart by name).
+image: registry.access.redhat.com/ubi9/ubi:latest
+
+# Runtime class for confidential containers.
+# The chart reads only global.coco.runtimeClassName (set via
+# values-global.yaml); there is no chart-local auto-detection.
+runtimeClassName: ""
+
+# Global values used by this chart (overridden by values-global.yaml)
+global:
+  clusterPlatform: ""  # Cluster platform: "Azure" or "AWS" - determines runtime class
+  clusterVersion: ""   # OCP minor, e.g. "4.22" or "5.0"
+  # Airgap mode comes from values-global.yaml (global.airgap); the default here
+  # is connected so standalone chart rendering uses upstream registries.
+  airgap: false
+  # Mirror root (org-prefixed for Quay targets) — required when airgap is true.
+  # The workload charts rewrite their images against it; see _helpers.tpl.
+  mirrorRegistry: ""
+  coco:
+    runtimeClassName: ""

@@ -1,0 +1,77 @@
+# Deliberate image-policy default-DENY demonstration workload.
+#
+# Unlike hello-failed (which fails ATTESTATION — its initdata-failing
+# payload is rejected by RVPS, so the KBS refuses the session), this
+# Deployment carries VALID initdata and attests cleanly: the pod fails
+# only at the in-guest image pull, because its image reference is
+# deliberately not in the generated pinned allow-list (see
+# scripts/gen-pinned-policy.py, which must never list this chart).
+#
+# Expected failure signature (pinned flavour live): CreateContainerError
+# with "Denied by policy" from image-rs — distinct from hello-failed's
+# CDH "Get resource failed: ttrpc request error" (KBS PolicyDeny).
+#
+# Deployed as a regular clustergroup child application. The expected
+# failure below must not mark the Application Degraded, so the
+# Deployment carries an explicit health-check exclusion annotation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-denied
+  labels:
+    app: hello-denied
+  annotations:
+    argocd.argoproj.io/sync-wave: "30"
+    # Explicit health-check exclusion (ArgoCD >= 3.2, annotation honoured
+    # by controller/health.go): this Deployment's pod MUST be denied by
+    # the pinned image policy (CreateContainerError, "Denied by policy")
+    # — that is the demonstration. Without this annotation the
+    # Deployment reports Degraded and rolls up into the Application
+    # health; with it, the Application stays Healthy while the pod keeps
+    # failing. Same pattern as hello-failed.
+    argocd.argoproj.io/ignore-healthcheck: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hello-denied
+  template:
+    metadata:
+      labels:
+        app: hello-denied
+      annotations:
+        peerpods: "true"
+        coco.io/initdata-configmap: initdata
+        io.katacontainers.config.runtime.create_container_timeout: "900"
+    spec:
+      runtimeClassName: {{ include "hello-denied.runtimeClassName" . }}
+      containers:
+        - name: hello-denied
+          image: {{ include "hello-denied.image" (dict "root" $ "image" .Values.image) }}
+          {{- /* OCP 5.0 CRI-O guest-pull defect (issue #176): force the pull on
+                5.0 kata-cc* and kata-remote; everything else keeps the default.
+                Required here so the failure signature on 5.0 is "Denied by
+                policy", not the host-cache "image not found" false signal. */}}
+          {{- if and (eq .Values.global.clusterVersion "5.0") (or (hasPrefix "kata-cc" (default "" .Values.global.coco.runtimeClassName)) (eq (default "" .Values.global.coco.runtimeClassName) "kata-remote")) }}
+          imagePullPolicy: Always
+          {{- end }}
+          volumeMounts:
+            - name: initdata
+              mountPath: /opt/confidential-containers/initdata
+              readOnly: true
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: initdata
+          configMap:
+            name: initdata
+            optional: false
