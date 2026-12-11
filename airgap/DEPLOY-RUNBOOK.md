@@ -742,7 +742,7 @@ snapshot taken at pod start and does not roll on Secret changes, so an
 added or revoked workload digest needs the KBS pod itself recreated (a
 pod-level delete — the operator reverts a rollout restart). Generation,
 ordering and rotation live in the readme section "Updating the pinned
-policy (Day 2 / upgrades)".
+policy (Day 2)".
 
 ---
 
