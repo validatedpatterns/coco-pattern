@@ -152,7 +152,7 @@ robots). Key content:
   the bootstrap's mirroring step verifies pattern-install is present in the
   mirror and fails fast if not)
 - Workload images (ubi9/httpd-24 and the kbs-access-curl init ubi9/ubi,
-  both digest-pinned; plus by-tag ubi9/ubi entries kept for the
+  both digest-pinned; plus a superseded ubi9/ubi digest kept for the
   hello-denied demo, whose denial must come from the pinned policy)
 - Intel DCAP operator + QGS images
 - Kyverno images — `ghcr.io/kyverno/*` plus the hook images

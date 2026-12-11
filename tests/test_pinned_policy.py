@@ -26,6 +26,8 @@ MIRROR = "quay.example.com:443/mirror"  # placeholder, never a real registry
 HTTPD = "registry.redhat.io/ubi9/httpd-24@sha256:" + "a" * 64
 UBI = "registry.access.redhat.com/ubi9/ubi@sha256:" + "0" * 64
 
+DENIED = "registry.access.redhat.com/ubi9/ubi@sha256:" + "9" * 64
+
 _spec = importlib.util.spec_from_file_location("gen_pinned_policy", SCRIPT)
 assert _spec is not None and _spec.loader is not None
 gpp = importlib.util.module_from_spec(_spec)
@@ -57,9 +59,10 @@ def gen(charts, values, mirror=None):
 
 @pytest.fixture()
 def charts(tmp_path):
-    """Minimal workload set, including both exclusion shapes: a by-tag
-    demo chart (excluded by name) and the hard-coded gpu-verifier hook
-    reference (excluded by ref)."""
+    """Minimal workload set, including both exclusion shapes: a
+    digest-pinned demo chart (excluded by name — the digest is valid,
+    so ONLY the chart-name exclusion keeps it out) and the hard-coded
+    gpu-verifier hook reference (excluded by ref)."""
 
     def add(name, text):
         (tmp_path / name).mkdir()
@@ -67,7 +70,7 @@ def charts(tmp_path):
 
     add("hello-openshift", f"image: {HTTPD}\n")
     add("kbs-access-curl", f"image: {HTTPD}\ninitImage: {UBI}\n")
-    add("hello-denied", "image: registry.access.redhat.com/ubi9/ubi:latest\n")
+    add("hello-denied", f"image: {DENIED}\n")
     add(
         "gpu-workload",
         "image: quay.io/openshift_sandboxed_containers/gpu-verifier:ubi9\n",
@@ -114,7 +117,9 @@ def test_exclusions_honored(charts, values):
     result = run(charts, values)
     assert result.returncode == 0
     keys = policy_keys(result.stdout)
-    assert "registry.access.redhat.com/ubi9/ubi:latest" not in keys
+    # the demo ref is a VALID digest-only reference: only the chart-name
+    # exclusion keeps it out of the allow-list
+    assert DENIED not in keys
     assert "quay.io/openshift_sandboxed_containers/gpu-verifier:ubi9" not in keys
     assert "excluding hello-denied" in result.stderr
 
