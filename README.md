@@ -189,11 +189,25 @@ Two sample applications are deployed on the cluster running confidential workloa
 - **hello-openshift**: Three pods demonstrating CoCo security boundaries:
   - `standard` — a regular Kubernetes pod (no confidential computing)
   - `secure` — a confidential container with a strict policy; `oc exec` is denied even for `kubeadmin`
-  - `insecure-policy` — a confidential container with a relaxed policy allowing `oc exec` (useful for testing the Confidential Data Hub)
+  - `insecure-policy` — a confidential container with a relaxed policy allowing `oc exec` (useful for testing the Confidential Data Hub). Note that its debug-initdata carries whatever image policy flavour is currently selected — it is only "insecure" while `global.coco.securityPolicyFlavour` is set back to `insecure`
 
   On Azure, each confidential pod runs on its own `Standard_DC2as_v5` Azure VM (visible in the Azure portal) using `runtimeClassName: kata-remote`. On bare metal, pods use `runtimeClassName: kata-cc` and run directly on the underlying TDX or SEV-SNP hardware.
 
 - **kbs-access**: A web service that retrieves and presents secrets obtained from the Trustee Key Broker Service (KBS) via the Confidential Data Hub (CDH). Useful for verifying end-to-end attestation and secret delivery in locked-down environments.
+
+Two expected-failure demonstrations complete the set — regular applications whose Deployments carry `argocd.argoproj.io/ignore-healthcheck: "true"`, so the deliberate failure does not degrade the Application's health. **hello-failed** (baremetal single-cluster topology only) fails *attestation*; **hello-denied** (every workload topology) carries valid initdata, attests cleanly, then fails at the in-guest image pull (`Denied by policy`) because its image is deliberately not in the pinned allow-list.
+
+### Image security policy
+
+By default the pattern enforces a `pinned` image security policy inside every confidential guest (each guest VM fetches it from KBS as `kbs:///default/security-policy/pinned`): **default-deny**, with an allow-list of the workload images the pattern ships.
+
+- Every pull of content **not already in that VM's image cache** is evaluated by exact reference: no image bytes can enter a confidential VM unless the requested reference is on the allow-list. Within one guest VM, previously admitted content may be re-served under another reference (the guest image-rs cache is keyed by content and its lookup precedes policy re-check — tracked upstream as [confidential-containers/guest-components#1972](https://github.com/confidential-containers/guest-components/issues/1972)). This is a limit of the reference-level guarantee, not of content admission, and it is **not a cluster admission boundary**.
+- The allow-list is **generated** from `charts/coco-supported/*/values.yaml` (`image`/`initImage`) by `scripts/gen-secrets.sh`; every key is a digest-pinned reference, byte-identical to what the pods render. See `docs/pinned-policy-example.md` for the generated policy, and `docs/CONTAINER-SIGNING-BLOCKER.md` for why signature verification is not the default.
+- A guest VM fetches the policy once, at its first image pull — a policy change affects newly created pods only.
+- Disconnected installs: export `MIRROR_REGISTRY` (the mirror root, org path included, matching `global.mirrorRegistry`) when generating, so the allow-list also carries mirror-rewritten keys.
+- Development escape hatch: set `global.coco.securityPolicyFlavour` in `values-global.yaml` back to `insecure` (or `signed`, `redhat-secure-*`, `reject`).
+
+**Updating the pinned policy (Day 2 / upgrades).** The allow-list travels vault → ESO (`security-policy` Secret) → KBS, and two trustee-operator v1.2.1 behaviors shape the safe sequence. Ordering: run `make gen-secrets && make load-secrets` and let the ESO refresh (≈15 s) land **before** syncing any change that flips the flavour or re-renders initdata — a watched-ConfigMap change rolls the KBS pod, and it must roll onto a Secret that already carries the new key (initdata re-rendered ahead of the Secret makes every new CoCo pod fail closed at policy fetch). Rotation: change digests **additively-then-subtractively** (add the new digest, converge, then revoke the old one) — the KBS serves secret resources from a snapshot taken at pod start, so a removed digest stays allowed until the KBS pod is recreated. Refreshing the served policy therefore requires a **pod-level delete**, not `oc rollout restart` (the operator owns the Deployment template, strips the restart annotation on its next reconcile and scales the new ReplicaSet back to zero); e.g. `oc delete pod -n trustee-operator-system -l app=kbs`. Finally roll the CoCo workload pods — every policy change only reaches newly created pods.
 
 ## Confidential computing virtual machine availability on Microsoft Azure
 
