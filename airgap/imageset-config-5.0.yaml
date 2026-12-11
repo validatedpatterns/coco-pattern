@@ -148,6 +148,11 @@ mirror:
     - name: registry.connect.redhat.com/intel/intel-sgx-plugin@sha256:b9018557fbf207f625bbfc3a070d2bec5d20b855b05c5cec09e8b12c35ad7871
 
     # --- Workload images ---
+    # kbs-access-curl init container — digest-pinned per
+    # charts/coco-supported/kbs-access-curl/values.yaml
+    - name: registry.access.redhat.com/ubi9/ubi@sha256:22e90e7a665159eb25f5a58fd77d44422561a7978e737429d7ba979e14b00450
+    # By-tag entry kept: hello-denied deliberately pulls this reference
+    # without a digest (its denial must come from the pinned policy)
     - name: registry.access.redhat.com/ubi9/ubi:latest
 
     # --- CNV guest images (OPTIONAL — not mirrored) ---
