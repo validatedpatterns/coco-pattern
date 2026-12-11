@@ -167,7 +167,11 @@ mirror:
     - name: registry.connect.redhat.com/intel/intel-sgx-plugin@sha256:4ac8769c4f0a82b3ea04cf1532f15e9935c71fe390ff5a9dc3ee57f970a65f0b
 
     # --- Workload images ---
-    - name: registry.access.redhat.com/ubi9/ubi:latest
+    # kbs-access-curl init container — digest-pinned per
+    # charts/coco-supported/kbs-access-curl/values.yaml
+    - name: registry.access.redhat.com/ubi9/ubi@sha256:22e90e7a665159eb25f5a58fd77d44422561a7978e737429d7ba979e14b00450
+    # hello-denied demo: a superseded UBI build, deliberately outside the pinned allow-list
+    - name: registry.access.redhat.com/ubi9/ubi@sha256:7daaafccb9cb594b5a737d248ab6adcc783ea7055291d4fcd799a1201326ca16
     - name: registry.access.redhat.com/ubi9/ubi:9.7-1764578509
 
     # --- CNV guest images (OPTIONAL — CNV-OPTIONAL) ---

@@ -6,6 +6,10 @@ metadata:
     app: insecure-policy
   annotations:
     argocd.argoproj.io/sync-wave: "10"
+# NOTE: the demo name refers to the agent policy (oc exec allowed), not
+# the image policy — the pod's debug-initdata carries the currently
+# selected securityPolicyFlavour (the pattern default is `pinned`, under
+# which this workload's image stays allow-listed and boots normally).
 spec:
   replicas: 1
   strategy:

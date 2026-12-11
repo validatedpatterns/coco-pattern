@@ -36,3 +36,18 @@ jobs:
         run: |
           bash tests/test-airgap-trusted-ca.sh
           bash tests/test-airgap-mirror-verify.sh
+
+  pinned_policy_tests:
+    name: pinned-policy generator tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: pip install pytest pyyaml
+      - name: Generator unit tests
+        run: python -m pytest tests/test_pinned_policy.py -v

@@ -7,7 +7,10 @@
     kubeconfig: "{{ lookup('env', 'KUBECONFIG') }}"
     cluster_platform: "{{ global.clusterPlatform | default('none') | lower }}"
     hub_domain: "{{ global.hubClusterDomain | default('none')  | lower}}"
-    security_policy_flavour: "{{ global.coco.securityPolicyFlavour | default('insecure') }}"
+    # Fail-closed default: a missing global.coco.securityPolicyFlavour
+    # must never fall back to 'insecure' (allow-all) — that would
+    # silently disable image enforcement.
+    security_policy_flavour: "{{ global.coco.securityPolicyFlavour | default('pinned') }}"
     template_src: "initdata-default.toml.tpl"
     debug_template_src: "initdata-debug.toml.tpl"
     failing_template_src: "initdata-failing.toml.tpl"

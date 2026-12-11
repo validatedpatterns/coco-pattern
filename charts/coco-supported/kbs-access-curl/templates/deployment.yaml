@@ -56,6 +56,12 @@ spec:
       initContainers:
       - name: curl
         image: {{ include "kbs-access-curl.image" (dict "root" $ "image" .Values.initImage) }}
+        {{- /* Same #176 guard as the main container: a digest-pinned init image
+              defaults to IfNotPresent and would hit the 5.0 host-cache
+              guest-pull defect on subsequent pod starts. */}}
+        {{- if and (eq .Values.global.clusterVersion "5.0") (or (hasPrefix "kata-cc" (default "" .Values.global.coco.runtimeClassName)) (eq (default "" .Values.global.coco.runtimeClassName) "kata-remote")) }}
+        imagePullPolicy: Always
+        {{- end }}
         command: ['sh', '-c', 'curl -s http://127.0.0.1:8006/cdh/resource/default/kbsres1/key3 > /var/www/html/secret.txt']
         securityContext:
           privileged: true

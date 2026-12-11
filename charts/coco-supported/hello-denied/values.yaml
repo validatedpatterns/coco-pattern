@@ -1,0 +1,17 @@
+# Chart-specific values
+# Common values are inherited from values-global.yaml
+
+# Superseded UBI 9 build (origin tag 9.7-1764578509), deliberately outside the generated pinned allow-list; scripts/gen-pinned-policy.py excludes this chart by name.
+image: registry.access.redhat.com/ubi9/ubi@sha256:7daaafccb9cb594b5a737d248ab6adcc783ea7055291d4fcd799a1201326ca16
+
+# Runtime class: read only from global.coco.runtimeClassName (values-global.yaml); no chart-local auto-detection.
+runtimeClassName: ""
+
+# Global values used by this chart (overridden by values-global.yaml)
+global:
+  clusterPlatform: ""  # Cluster platform: "Azure" or "AWS" - determines runtime class
+  clusterVersion: ""   # OCP minor, e.g. "4.22" or "5.0"
+  airgap: false        # Connected default so standalone rendering uses upstream registries; values-global.yaml overrides
+  mirrorRegistry: ""   # Mirror root (org path included), required when airgap is true; see _helpers.tpl
+  coco:
+    runtimeClassName: ""

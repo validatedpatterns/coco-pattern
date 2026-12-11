@@ -151,7 +151,9 @@ robots). Key content:
 - VP utility images (utility-container, imperative-container, pattern-install;
   the bootstrap's mirroring step verifies pattern-install is present in the
   mirror and fails fast if not)
-- Workload images (ubi9/httpd-24, ubi9/ubi)
+- Workload images (ubi9/httpd-24 and the kbs-access-curl init ubi9/ubi,
+  both digest-pinned; plus a superseded ubi9/ubi digest kept for the
+  hello-denied demo, whose denial must come from the pinned policy)
 - Intel DCAP operator + QGS images
 - Kyverno images — `ghcr.io/kyverno/*` plus the hook images
   `registry.k8s.io/kubectl` and `ghcr.io/kyverno/readiness-checker`
@@ -256,7 +258,16 @@ conventions and falls back to the repository template — it never reads a
 repo-local generated file.
 
 ```bash
-# Generate (writes to ~/values-secret-<pattern>.yaml)
+# Generate (writes to ~/values-secret-<pattern>.yaml).
+# This also (re)generates the marked pinned default-deny image-policy
+# block — idempotent, and the file is untouched when nothing changes.
+# Run BEFORE the first 'make load-secrets' of a fresh cluster: trustee
+# (v1.2.1) serves secret resources from its start-time mount and does
+# not roll on Secret changes, so a missing pinned key fails every CoCo
+# pod closed. Export MIRROR_REGISTRY (the mirror root, org path
+# included, matching global.mirrorRegistry) so the block carries the
+# mirror-rewritten allow keys the guest pulls actually request.
+export MIRROR_REGISTRY=quay.example.com:443/mirror
 make gen-secrets
 
 # Uncomment airgap blocks (registry CA, bootstrap secrets)
@@ -312,6 +323,9 @@ tpl in `values-baremetal.yaml`): the airgap overlay is
 its `airgap/imageset-config-<minor>.yaml`.
 
 - `global.mirrorRegistry` must equal `$MIRROR_REGISTRY` (org path included).
+  The pinned-policy generator enforces this at generation time: with
+  `global.airgap: true` it refuses to write unless `MIRROR_REGISTRY` is
+  exported, and derives the mirror allow keys from it.
 
 #### Workload image rewrite (`<chart>.image` helpers)
 
@@ -721,6 +735,14 @@ and the pod starts once attestation succeeds. Only stale initdata
 oc delete pod -n hello-openshift --all
 oc delete pod -n kbs-access --all
 ```
+
+The **image policy** has its own, quieter staleness mode this recreation
+does not fix: the KBS serves the `security-policy` Secret's keys from a
+snapshot taken at pod start and does not roll on Secret changes, so an
+added or revoked workload digest needs the KBS pod itself recreated (a
+pod-level delete — the operator reverts a rollout restart). Generation,
+ordering and rotation live in the readme section "Updating the pinned
+policy (Day 2)".
 
 ---
 

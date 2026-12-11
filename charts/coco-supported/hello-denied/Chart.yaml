@@ -1,0 +1,6 @@
+apiVersion: v2
+description: Deliberate image-policy default-DENY demonstration workload (valid initdata, non-pinned image — the pod attests cleanly, then the in-guest pull fails with "Denied by policy"; excluded from health via argocd.argoproj.io/ignore-healthcheck). Never add its image to the generated pinned allow-list
+keywords:
+- pattern
+name: hello-denied
+version: 0.1.0

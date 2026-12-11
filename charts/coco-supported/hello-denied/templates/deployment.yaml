@@ -1,0 +1,53 @@
+# Deliberate image-policy denial demo: attests fine, then guest image-rs rejects the non-allow-listed image.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-denied
+  labels:
+    app: hello-denied
+  annotations:
+    argocd.argoproj.io/sync-wave: "30"
+    # Expected failure: the pinned policy's CreateContainerError IS the demo — exclude it from ArgoCD health so the Application stays Healthy.
+    argocd.argoproj.io/ignore-healthcheck: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hello-denied
+  template:
+    metadata:
+      labels:
+        app: hello-denied
+      annotations:
+        peerpods: "true"
+        coco.io/initdata-configmap: initdata
+        io.katacontainers.config.runtime.create_container_timeout: "900"
+    spec:
+      runtimeClassName: {{ include "hello-denied.runtimeClassName" . }}
+      containers:
+        - name: hello-denied
+          image: {{ include "hello-denied.image" (dict "root" $ "image" .Values.image) }}
+          {{- /* OCP 5.0 CRI-O #176: force the pull on 5.0 kata runtimes so the failure is "Denied by policy", not a host-cache false signal. */}}
+          {{- if and (eq .Values.global.clusterVersion "5.0") (or (hasPrefix "kata-cc" (default "" .Values.global.coco.runtimeClassName)) (eq (default "" .Values.global.coco.runtimeClassName) "kata-remote")) }}
+          imagePullPolicy: Always
+          {{- end }}
+          volumeMounts:
+            - name: initdata
+              mountPath: /opt/confidential-containers/initdata
+              readOnly: true
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: initdata
+          configMap:
+            name: initdata
+            optional: false
