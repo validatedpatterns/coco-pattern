@@ -7,7 +7,7 @@ COCO_SECRETS_DIR="${HOME}/.coco-pattern"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VALUES_FILE="${HOME}/values-secret-coco-pattern.yaml"
 
-mkdir -p ${COCO_SECRETS_DIR}
+mkdir -p "${COCO_SECRETS_DIR}"
 
 ## Ensure both platform-specific reference-value files exist. The
 ## values-secret template enables pcrStash (Azure) and firmwareReferenceValues
@@ -57,7 +57,8 @@ if [ ! -f "${VALUES_FILE}" ]; then
 	echo "IMPORTANT: Created values-secret file at ${VALUES_FILE}"
 	echo "========================================================================"
 	echo
-	cp "${SCRIPT_DIR}/../values-secret.yaml.template" "${VALUES_FILE}"
+	# 0600: the generated file holds the pattern's secrets
+	install -m 600 "${SCRIPT_DIR}/../values-secret.yaml.template" "${VALUES_FILE}"
 	echo "ACTION REQUIRED: Review and customize this file before deploying:"
 	echo
 	echo "  For Azure deployments:"
@@ -82,10 +83,29 @@ if [ ! -f "${VALUES_FILE}" ]; then
 	echo "    - See airgap/DEPLOY-RUNBOOK.md for the full deployment procedure"
 	echo
 	echo "  Security policies:"
-	echo "    - Default is 'insecure' (accepts all images)"
-	echo "    - For production, configure 'signed' policy with cosign keys"
+	echo "    - Default is 'pinned': default-deny with a digest-pinned"
+	echo "      allow-list generated from charts/coco-supported/*/values.yaml"
+	echo "      (the generation step at the end of this script splices the"
+	echo "      marked 'pinned' block into this file)"
+	echo "    - Run 'make gen-secrets' after changing any workload image;"
+	echo "      on a disconnected install export MIRROR_REGISTRY (the mirror"
+	echo "      root, org path included, matching global.mirrorRegistry) so"
+	echo "      the block also carries mirror-rewritten allow keys"
+	echo "    - Dev/testing escape hatch: set global.coco.securityPolicyFlavour"
+	echo "      back to 'insecure' (or 'signed' with cosign keys) in"
+	echo "      values-global.yaml"
 	echo
 	echo "File location: ${VALUES_FILE}"
 	echo "========================================================================"
 	echo
 fi
+
+## Splice in the generated `pinned` security-policy field: replaces the
+## AIRGAP-PINNED-POLICY marked block idempotently (an unchanged file is
+## not rewritten) and inserts it as the last securityPolicyConfig field
+## in files generated before the markers existed. Must run BEFORE the
+## first 'make load-secrets' of a fresh cluster: trustee (v1.2.1) serves
+## secret resources from its start-time mount and does not restart on
+## Secret changes, so a missing pinned key would fail every CoCo pod
+## closed while the initdata calls kbs:///default/security-policy/pinned.
+python3 "${SCRIPT_DIR}/gen-pinned-policy.py" --splice "${VALUES_FILE}"
