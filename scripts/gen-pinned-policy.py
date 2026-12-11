@@ -165,7 +165,11 @@ def splice(path: Path, json_text: str) -> bool:
         out = lines[:start] + field_block(json_text) + lines[end + 1 :]
     else:  # legacy file: insert as the LAST securityPolicyConfig field
         entry = next(
-            (i for i, l in enumerate(lines) if l == "  - name: securityPolicyConfig"),
+            (
+                i
+                for i, line in enumerate(lines)
+                if line == "  - name: securityPolicyConfig"
+            ),
             -1,
         )
         if entry < 0:

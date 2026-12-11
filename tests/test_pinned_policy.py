@@ -196,7 +196,7 @@ def test_splice_refuses_malformed_markers(tmp_path, charts, values):
         _template_copy(tmp_path)
         .read_text()
         .replace(
-            f"    # AIRGAP-PINNED-POLICY-END",
+            "    # AIRGAP-PINNED-POLICY-END",
             "    - name: other\n    # AIRGAP-PINNED-POLICY-END",
         )
     )
@@ -236,7 +236,7 @@ def test_removed_keys_warning(tmp_path, charts, values):
     assert _splice_run(charts, values, target).returncode == 0
     (charts / "kbs-access-curl" / "values.yaml").write_text(
         f"image: {HTTPD}\n"
-        f"initImage: registry.access.redhat.com/ubi9/ubi@sha256:" + "f" * 64 + "\n"
+        "initImage: registry.access.redhat.com/ubi9/ubi@sha256:" + "f" * 64 + "\n"
     )
     result = _splice_run(charts, values, target)
     assert result.returncode == 0
