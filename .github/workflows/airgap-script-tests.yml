@@ -22,20 +22,30 @@ jobs:
         run: |
           bash -n scripts/airgap-post-install.sh
           bash -n scripts/airgap-post-install-lab.sh
+          bash -n scripts/trustee-bootstrap-poc/materialise.sh
+          bash -n scripts/trustee-bootstrap-poc/unlock.sh
           bash -n tests/test-airgap-trusted-ca.sh
           bash -n tests/test-airgap-mirror-verify.sh
+          bash -n tests/test-trustee-bootstrap-materialise.sh
 
       - name: shellcheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           shellcheck scripts/airgap-post-install.sh \
             scripts/airgap-post-install-lab.sh \
-            tests/test-airgap-trusted-ca.sh tests/test-airgap-mirror-verify.sh
+            scripts/trustee-bootstrap-poc/materialise.sh \
+            scripts/trustee-bootstrap-poc/unlock.sh \
+            tests/test-airgap-trusted-ca.sh tests/test-airgap-mirror-verify.sh \
+            tests/test-trustee-bootstrap-materialise.sh
 
       - name: Mocked-oc tests (trusted-CA + mirror verify)
         run: |
           bash tests/test-airgap-trusted-ca.sh
           bash tests/test-airgap-mirror-verify.sh
+
+      - name: Mocked-oc test (trustee-bootstrap materialise)
+        run: |
+          bash tests/test-trustee-bootstrap-materialise.sh
 
   pinned_policy_tests:
     name: pinned-policy generator tests

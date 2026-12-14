@@ -1,0 +1,32 @@
+# The workload half of the POC: a CoCo pod that fetches one secret from the
+# Trustee CVM and serves it. The CVM's resource policy releases that secret
+# only to this pod's Init-Data digest, which materialise.sh seals into the
+# bundle — "the same cluster's Trustee serves this workload" is an
+# attestation result, not a network reachability result.
+
+# registry.access.redhat.com, not registry.redhat.io: the guest pulls this
+# image itself and access.redhat.com pulls anonymously; registry.redhat.io
+# needs credentials only the pattern's KBS can hand out.
+image: registry.access.redhat.com/ubi9/httpd-24@sha256:6dd26c085de2ce7c2e3afe15eb2e25a18ad17ff108a18b2678849c246c90e10b
+initImage: registry.access.redhat.com/ubi9/ubi@sha256:d23de56b875028e6e557a45a635792feecae22f74fe7794dba41198cae0cc16b
+
+runtimeClassName: kata-cc
+
+# Created out of band by materialise.sh: it carries the CVM's certificate as
+# kbs_cert, so it cannot be rendered here.
+initdataConfigMap: initdata
+
+# The KBS endpoint, port and certificate ConfigMap are a fixed contract: the
+# sealed certificate names that host, the sealed KBS config listens on that
+# port, and materialise.sh publishes that ConfigMap. Not tunable here.
+
+unlockGate:
+  # Blocks this Application's first sync until the Trustee CVM is unlocked
+  # (same shape as the pattern's wait-for-vault-unsealed job).
+  enabled: true
+  activeDeadlineSeconds: 7200
+  pollSeconds: 15
+
+global:
+  airgap: false
+  mirrorRegistry: ""

@@ -1,0 +1,39 @@
+# The Trustee CVM: Trustee (KBS with its built-in Attestation Service) in a
+# CoCo pod, unlocked by K-of-N Security Operators. Additive to the pattern's
+# trustee-operator Trustee: this one owns its whole state as a sealed bundle,
+# so it cannot share a deployment with the operator that reconciles that
+# state. Everything the CVM must not learn from the cluster is created out
+# of band by scripts/trustee-bootstrap-poc/materialise.sh (see README.md).
+
+# Pinned by digest. The POC does not pin container identity (see README).
+helperImage: ghcr.io/butler54/trustee-bootstrap-helper@sha256:084ec151c59597110367a2d53364191a35ee1d3911c6a0d106f999a19d1312e9
+kbsImage: ghcr.io/confidential-containers/key-broker-service:built-in-as-v0.22.0@sha256:c1960cb4df0b1bdc0e4309f97dc65b0a1a777a92dabb2211acb45542f906c625
+
+# SHA-256 of the Ceremony Manifest; run materialise.sh and commit the digest it prints.
+ceremonyManifestSha256: "77e65e644ec3006be8f1fd42dbb6ec78349c282d1e1ab3f87d192171aa161eb7"
+
+runtimeClassName: kata-cc
+# The guest unpacks both images into its own memory; the KBS image does not fit in 1 GiB.
+guestMemory: "2048"
+# Created out of band by materialise.sh; two are untrusted by design (the
+# helper verifies the manifest digest, each Share names the bundle digest).
+manifestConfigMap: trustee-ceremony-manifest
+bundleConfigMap: trustee-sealed-bundle
+initdataConfigMap: trustee-bootstrap-cvm-initdata
+
+helper:
+  # NodePort, not a Route: the pod is Pending while the helper runs and
+  # routers only reach Ready endpoints.
+  port: 8090
+  nodePort: 30890
+
+# The KBS listens on 8080: the sealed kbs.toml, the workload Init-Data and the
+# Service/Route target all name it, so it is not a value. Only the log level is.
+kbsLogLevel: info  # info, not debug: this platform does not drain kata-cc stdout
+
+route:
+  enabled: true
+
+global:
+  airgap: false
+  mirrorRegistry: ""

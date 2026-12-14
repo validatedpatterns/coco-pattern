@@ -1,0 +1,13 @@
+apiVersion: v2
+description: >-
+  Trustee in a CoCo pod (the Trustee CVM), unlocked by K-of-N Security
+  Operators with trustee-bootstrap. A second, self-owned Trustee alongside the
+  trustee-operator's one: it keeps its whole state in a sealed bundle.
+keywords:
+  - pattern
+  - confidential-containers
+  - trustee
+  - attestation
+name: trustee-bootstrap
+version: 0.1.0
+appVersion: "0.22.0"

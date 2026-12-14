@@ -1,0 +1,50 @@
+{{- if .Values.unlockGate.enabled }}
+{{- /*
+Blocking lock: this Application's other resources are not created until the
+Trustee CVM has been unlocked. Same shape as the pattern's
+wait-for-vault-unsealed job. The pod is Pending (its helper init container is
+running) until K Security Operators have released their Shares, so nothing
+here can succeed earlier.
+
+The probe verifies the CVM's own certificate: the ConfigMap it mounts is the
+public half of what `seal` put in the bundle.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: wait-for-trustee-unlock
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.unlockGate.activeDeadlineSeconds }}
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: wait-for-unlock
+          image: {{ include "hello-bootstrap.image" (dict "root" $ "image" .Values.initImage) }}
+          imagePullPolicy: Always
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              endpoint="https://trustee-bootstrap-kbs.trustee-bootstrap.svc.cluster.local:8080/healthz"
+              echo "waiting for the Trustee CVM at $endpoint"
+              echo "it answers only after K Security Operators have unlocked it"
+              until curl -sf --cacert /kbs/tls.crt "$endpoint" >/dev/null; do
+                sleep {{ .Values.unlockGate.pollSeconds }}
+              done
+              echo "unlocked"
+          volumeMounts:
+            - name: kbs-cert
+              mountPath: /kbs
+              readOnly: true
+      volumes:
+        - name: kbs-cert
+          configMap:
+            name: trustee-bootstrap-kbs-cert
+{{- end }}

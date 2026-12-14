@@ -1,5 +1,18 @@
 # coco-pattern
 
+> [!WARNING]
+> **Persistent PROOF OF CONCEPT branch — the trustee-bootstrap PoC.** On top
+> of the stock pattern this branch adds a second Trustee running inside a
+> CoCo pod (the "Trustee CVM"), locked until a 2-of-2 Security Operator
+> ceremony (`alice` + `bob`) appraises it and releases a secret to a CoCo
+> workload only if the workload's measured Init-Data digest matches the one
+> sealed into its resource policy — see
+> `scripts/trustee-bootstrap-poc/README.md`. The branch is kept for
+> medium-term experimentation only: it is **not production**, it is **not
+> merged to `main`**, and it carries **no stability guarantees** — it may be
+> rebased, rewritten or dropped at any time. Connected bare-metal TDX
+> deployments only; everything else is the stock pattern.
+
 Validated pattern for deploying confidential containers on OpenShift using the [Validated Patterns](https://validatedpatterns.io/) framework.
 
 Confidential containers use hardware-backed Trusted Execution Environments (TEEs) to isolate workloads from cluster and hypervisor administrators. This pattern deploys and configures the Red Hat CoCo stack — including the sandboxed containers operator, Trustee (Key Broker Service) operator, and Kata infrastructure — on Azure cloud instances and bare metal.

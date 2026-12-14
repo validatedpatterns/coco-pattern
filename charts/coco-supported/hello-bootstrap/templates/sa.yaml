@@ -1,0 +1,19 @@
+{{- /* httpd and the fetch init container run as root inside the guest; `anyuid`
+is the narrowest SCC that admits that (no host access is requested). */ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hello-bootstrap
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hello-bootstrap-privileged-scc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:anyuid
+subjects:
+  - kind: ServiceAccount
+    name: hello-bootstrap
+    namespace: {{ .Release.Namespace }}

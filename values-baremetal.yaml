@@ -41,6 +41,11 @@ clusterGroup:
     gpu-workload:
     kyverno:
     kubevirt-vms:
+    # trustee-bootstrap POC: the Trustee CVM keeps KBS's whole state in a
+    # sealed bundle, so it owns a namespace of its own; hello-bootstrap is the
+    # workload that must prove its Init-Data before the CVM releases a secret.
+    trustee-bootstrap:
+    hello-bootstrap:
 
   subscriptions:
     acm:
@@ -433,6 +438,38 @@ clusterGroup:
       # Airgap: the chart rewrites its image against global.mirrorRegistry
       # (see charts/coco-supported/<chart>/templates/_helpers.tpl) — no
       # overrides needed here in either mode.
+      syncPolicy:
+        automated:
+          prune: true
+
+    # trustee-bootstrap POC (scripts/trustee-bootstrap-poc/README.md).
+    # Wave 40: after the workloads (wave 30), so nothing else waits on it.
+    # The CVM's pod stays Pending until K Security Operators unlock it, so this
+    # Application — and therefore the parent one — reports Progressing until
+    # then. That is the design, not a fault.
+    trustee-bootstrap:
+      name: trustee-bootstrap
+      namespace: trustee-bootstrap
+      project: workloads
+      path: charts/coco-supported/trustee-bootstrap
+      annotations:
+        argocd.argoproj.io/sync-wave: "40"
+      # Prune off: a pruned or recreated pod loses the unsealed tree and needs
+      # a new Unlock Ceremony.
+      syncPolicy:
+        automated:
+          prune: false
+          selfHeal: false
+
+    # Wave 50: its Sync hook blocks this Application's resources until the
+    # Trustee CVM answers, so the workload can never start unattested.
+    hello-bootstrap:
+      name: hello-bootstrap
+      namespace: hello-bootstrap
+      project: workloads
+      path: charts/coco-supported/hello-bootstrap
+      annotations:
+        argocd.argoproj.io/sync-wave: "50"
       syncPolicy:
         automated:
           prune: true
