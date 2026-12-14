@@ -1,0 +1,102 @@
+{{- /*
+A Deployment, not a bare Pod: ArgoCD's re-apply would replace a bare Pod and
+lose the unsealed tree. Recreate and one replica, because two CVMs at once
+would be two independent unlocks. The pod stays Pending until K Shares have
+arrived, so this Application reports Progressing until the unlock.
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trustee-bootstrap-cvm
+  labels:
+    app: trustee-bootstrap-cvm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: trustee-bootstrap-cvm
+  template:
+    metadata:
+      labels:
+        app: trustee-bootstrap-cvm
+      annotations:
+        io.katacontainers.config.hypervisor.default_memory: {{ .Values.guestMemory | quote }}
+        io.katacontainers.config.runtime.create_container_timeout: "900"
+        # Injected from this ConfigMap by the pattern's Kyverno ClusterPolicy.
+        coco.io/initdata-configmap: {{ .Values.initdataConfigMap }}
+    spec:
+      runtimeClassName: {{ .Values.runtimeClassName }}
+      serviceAccountName: trustee-bootstrap-cvm
+      automountServiceAccountToken: false
+      initContainers:
+        # Shares in, key rebuilt, bundle unsealed into guest memory, exit.
+        - name: bootstrap-helper
+          # CoCo guests always pull their own image.
+          imagePullPolicy: Always
+          image: {{ include "trustee-bootstrap.image" (dict "root" $ "image" .Values.helperImage) }}
+          args:
+            - --manifest=/bootstrap/manifest/ceremony.json
+            - --manifest-sha256={{ required "ceremonyManifestSha256: run scripts/trustee-bootstrap-poc/materialise.sh and commit the digest it prints" .Values.ceremonyManifestSha256 }}
+            - --bundle=/bootstrap/bundle/bundle.age
+            - --out=/trustee/config
+            # The pinned KBS image runs as root, so the tree is published as root.
+            - --owner-uid=0
+            - --owner-gid=0
+            - --listen=:{{ .Values.helper.port }}
+            - --proxy-port=8081 # fixed contract: the Init-Data points CDH here
+          ports:
+            - name: helper
+              containerPort: {{ .Values.helper.port }}
+          volumeMounts:
+            - name: manifest
+              mountPath: /bootstrap/manifest
+              readOnly: true
+            - name: bundle
+              mountPath: /bootstrap/bundle
+              readOnly: true
+            - name: state
+              mountPath: /trustee
+      containers:
+        - name: trustee
+          imagePullPolicy: Always
+          image: {{ include "trustee-bootstrap.image" (dict "root" $ "image" .Values.kbsImage) }}
+          command:
+            - /usr/local/bin/kbs
+            - --config-file
+            - /trustee/config/kbs.toml
+          env:
+            - name: RUST_LOG
+              value: {{ .Values.kbsLogLevel }}
+          ports:
+            - name: kbs
+              containerPort: 8080
+          # KBS listens only after the unlock, and /healthz is served over the
+          # sealed certificate (the kubelet probes the pod IP and does not
+          # verify the certificate). This is what makes "Available" mean
+          # "serving", which is what the orchestrator waits on.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: state
+              mountPath: /trustee
+          securityContext:
+            runAsUser: 0
+      volumes:
+        - name: manifest
+          configMap:
+            name: {{ .Values.manifestConfigMap }}
+        - name: bundle
+          configMap:
+            name: {{ .Values.bundleConfigMap }}
+        # The published tree lives in a tmpfs inside the guest and disappears
+        # with the pod: a recreated pod needs a new Unlock Ceremony.
+        - name: state
+          emptyDir:
+            medium: Memory

@@ -1,0 +1,23 @@
+{{- /*
+The KBS image runs as root (it sets no USER) and the helper publishes the
+unsealed tree as root. Root is all either needs: neither pod requests host
+namespaces, host paths or a privileged container, so `anyuid` is the narrowest
+grant that admits them.
+*/ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: trustee-bootstrap-cvm
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: trustee-bootstrap-cvm-privileged-scc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:anyuid
+subjects:
+  - kind: ServiceAccount
+    name: trustee-bootstrap-cvm
+    namespace: {{ .Release.Namespace }}

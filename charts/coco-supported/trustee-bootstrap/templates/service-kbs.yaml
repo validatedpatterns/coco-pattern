@@ -1,0 +1,13 @@
+# Workloads reach the unlocked Trustee here. The sealed certificate names this
+# host, and guests pin that certificate as kbs_cert in their own Init-Data.
+apiVersion: v1
+kind: Service
+metadata:
+  name: trustee-bootstrap-kbs
+spec:
+  selector:
+    app: trustee-bootstrap-cvm
+  ports:
+    - name: kbs
+      port: 8080
+      targetPort: 8080

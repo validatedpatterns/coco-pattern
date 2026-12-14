@@ -1,0 +1,17 @@
+# Where Security Operators reach the Bootstrap Helper. The pod is not Ready
+# while the helper runs, so the Service must publish not-ready addresses.
+# A Route cannot take its place: routers only send traffic to Ready endpoints.
+apiVersion: v1
+kind: Service
+metadata:
+  name: trustee-bootstrap-helper
+spec:
+  type: NodePort
+  selector:
+    app: trustee-bootstrap-cvm
+  publishNotReadyAddresses: true
+  ports:
+    - name: helper
+      port: {{ .Values.helper.port }}
+      targetPort: {{ .Values.helper.port }}
+      nodePort: {{ .Values.helper.nodePort }}

@@ -1,0 +1,23 @@
+{{- if .Values.route.enabled }}
+{{- /*
+Passthrough only. The sealed certificate names a cluster-internal host
+(trustee-bootstrap-kbs.<namespace>.svc), which is what workloads pin; a
+re-encrypt Route would need the certificate to name this Route's host, and
+`seal` refuses any name a public CA could certify. The Route exists so an
+operator can curl the KBS from outside the cluster, not as a trust anchor.
+*/ -}}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: trustee-bootstrap-kbs
+spec:
+  tls:
+    termination: passthrough
+  port:
+    targetPort: 8080
+  to:
+    kind: Service
+    name: trustee-bootstrap-kbs
+    weight: 100
+  wildcardPolicy: None
+{{- end }}
