@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-bootstrap
+  labels:
+    app: hello-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+spec:
+  replicas: 1
+  # Recreate: two pods at once would each ask for the secret with different
+  # ephemeral keys.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hello-bootstrap
+  template:
+    metadata:
+      labels:
+        app: hello-bootstrap
+      annotations:
+        # Kyverno injects this ConfigMap's Init-Data at admission.
+        coco.io/initdata-configmap: {{ .Values.initdataConfigMap }}
+        io.katacontainers.config.runtime.create_container_timeout: "900"
+    spec:
+      serviceAccountName: hello-bootstrap
+      runtimeClassName: {{ .Values.runtimeClassName }}
+      securityContext:
+        runAsUser: 0
+      initContainers:
+        # CDH does the RCAR: the CVM appraises this pod's TEE evidence and
+        # releases the resource only if the Init-Data digest matches.
+        - name: fetch
+          # CoCo guests always pull their own image.
+          imagePullPolicy: Always
+          image: {{ include "hello-bootstrap.image" (dict "root" $ "image" .Values.initImage) }}
+          command:
+            - /bin/sh
+            - -c
+            - >
+              curl -sf http://127.0.0.1:8006/cdh/resource/default/hello/bootstrap
+              -o /var/www/html/secret.txt
+          volumeMounts:
+            - name: shared-volume
+              mountPath: /var/www/html
+      containers:
+        - name: httpd
+          imagePullPolicy: Always
+          image: {{ include "hello-bootstrap.image" (dict "root" $ "image" .Values.image) }}
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: shared-volume
+              mountPath: /var/www/html
+      volumes:
+        - name: shared-volume
+          # Memory, not disk: a default emptyDir is backed by the host's disk,
+          # which would put the attestation-gated secret back outside the CVM.
+          emptyDir:
+            medium: Memory

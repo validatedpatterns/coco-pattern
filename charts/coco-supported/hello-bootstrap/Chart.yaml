@@ -1,0 +1,10 @@
+apiVersion: v2
+description: >-
+  A confidential workload that fetches a secret from the Trustee CVM, which
+  releases it only to the Init-Data digest sealed into its resource policy.
+keywords:
+  - pattern
+  - confidential-containers
+  - attestation
+name: hello-bootstrap
+version: 0.1.0

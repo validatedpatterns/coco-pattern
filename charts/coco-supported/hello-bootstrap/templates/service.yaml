@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-bootstrap
+spec:
+  selector:
+    app: hello-bootstrap
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: hello-bootstrap
+spec:
+  port:
+    targetPort: http
+  to:
+    kind: Service
+    name: hello-bootstrap
+    weight: 100
+  wildcardPolicy: None
