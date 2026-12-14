@@ -5,7 +5,7 @@ global:
   singleArgoCD: true
   multiSourceRepoUrl: quay.io/validatedpatterns
   storageProvider: lvm  # Options: hpp, lvm, external
-  clusterVersion: "4.22"  # OCP minor. 4.22 is fully qualified (connected + airgap, all topologies); 5.0 is qualified on bare-metal TDX / RHCOS 9 only (bare-metal chain loads overrides/values-5.0-baremetal.yaml — see the qualified-scope section in airgap/DEPLOY-RUNBOOK.md). The 4.19-4.21 overlays exist but are not covered by this branch's validation.
+  clusterVersion: "5.0"  # OCP minor. 4.22 is fully qualified (connected + airgap, all topologies); 5.0 is qualified on bare-metal TDX / RHCOS 9 only (bare-metal chain loads overrides/values-5.0-baremetal.yaml — see the qualified-scope section in airgap/DEPLOY-RUNBOOK.md). The 4.19-4.21 overlays exist but are not covered by this branch's validation.
   # Airgap / disconnected master switch. false (default, connected):
   # Intel DCAP zero-touch registration; trustee collateral from Intel PCS.
   # true: loads the airgap overlay (repoints subscriptions and workload
@@ -56,12 +56,12 @@ main:
   #   baremetal-hub  — Bare metal hub (Trustee + ACM, mixed TDX/SNP, manages baremetal spokes)
   #   baremetal-spoke — Bare metal spoke (imported into ACM from baremetal-hub)
   #   trusted-hub    — Hub for multi-cluster Azure (Trustee + ACM, manages azure-spoke clusters)
-  clusterGroupName: azure
+  clusterGroupName: baremetal
   git:
     # Connected mode: repoURL is inferred from your local git remote.
     # Disconnected: uncomment and set to the HTTP URL served by git-http-server.py
     # repoURL: http://JUMP_HOST_IP:8080/coco-pattern.git
-    revision: main
+    revision: feat/trustee-bootstrap-poc
   patternsOperator:
     # Required for airgap -- set to your mirrored catalog source name on the
     # disconnected deploy branch (runbook; validated by step 3e). The tag
